@@ -1,0 +1,222 @@
+package com.teribono.ahsantcr.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.teribono.ahsantcr.model.GitHubCredentials
+import com.teribono.ahsantcr.model.InfoTopic
+import com.teribono.ahsantcr.ui.components.FieldLabelWithInfo
+import com.teribono.ahsantcr.ui.components.ForgeCard
+import com.teribono.ahsantcr.ui.components.ForgeTextField
+import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
+
+@Composable
+fun Step1GitHubScreen(
+    credentials: GitHubCredentials,
+    onCredentialsChange: ((GitHubCredentials) -> GitHubCredentials) -> Unit,
+    onInfoClick: (InfoTopic) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var signingExpanded by remember { mutableStateOf(credentials.hasReleaseSigning) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ForgeCard {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FieldLabelWithInfo(
+                    label = "Token",
+                    infoTopic = InfoTopic.GITHUB_TOKEN,
+                    onInfoClick = onInfoClick
+                )
+                ForgeTextField(
+                    value = credentials.token,
+                    onValueChange = { value -> onCredentialsChange { it.copy(token = value) } },
+                    placeholder = "ghp_...",
+                    testTag = "github_token_input",
+                    isSecret = true,
+                    isMonospace = true
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FieldLabelWithInfo(label = "Username")
+                ForgeTextField(
+                    value = credentials.username,
+                    onValueChange = { value -> onCredentialsChange { it.copy(username = value) } },
+                    placeholder = "octocat",
+                    testTag = "github_username_input",
+                    isMonospace = true
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FieldLabelWithInfo(
+                    label = "Template Repo",
+                    infoTopic = InfoTopic.TEMPLATE_REPO,
+                    onInfoClick = onInfoClick
+                )
+                ForgeTextField(
+                    value = credentials.templateRepo,
+                    onValueChange = { value -> onCredentialsChange { it.copy(templateRepo = value) } },
+                    placeholder = "Master-Android-Template",
+                    testTag = "template_repo_input",
+                    isMonospace = true
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = if (signingExpanded) MaterialTheme.colorScheme.surface else SurfaceSoftTint,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { signingExpanded = !signingExpanded }
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                        .testTag("release_signing_header"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Release Signing",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = { onInfoClick(InfoTopic.RELEASE_SIGNING) },
+                        modifier = Modifier.testTag("info_release_signing")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Release Signing info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Icon(
+                        imageVector = if (signingExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (signingExpanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = signingExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FieldLabelWithInfo(label = "Keystore Base64")
+                            ForgeTextField(
+                                value = credentials.keystoreBase64,
+                                onValueChange = { value ->
+                                    onCredentialsChange { it.copy(keystoreBase64 = value) }
+                                },
+                                placeholder = "MIIJ...",
+                                testTag = "keystore_base64_input",
+                                isSecret = true,
+                                isMonospace = true
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FieldLabelWithInfo(label = "Store Password")
+                                ForgeTextField(
+                                    value = credentials.storePassword,
+                                    onValueChange = { value ->
+                                        onCredentialsChange { it.copy(storePassword = value) }
+                                    },
+                                    placeholder = "••••••",
+                                    testTag = "store_password_input",
+                                    isSecret = true
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FieldLabelWithInfo(label = "Key Password")
+                                ForgeTextField(
+                                    value = credentials.keyPassword,
+                                    onValueChange = { value ->
+                                        onCredentialsChange { it.copy(keyPassword = value) }
+                                    },
+                                    placeholder = "••••••",
+                                    testTag = "key_password_input",
+                                    isSecret = true
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FieldLabelWithInfo(label = "Key Alias")
+                            ForgeTextField(
+                                value = credentials.keyAlias,
+                                onValueChange = { value ->
+                                    onCredentialsChange { it.copy(keyAlias = value) }
+                                },
+                                placeholder = "upload",
+                                testTag = "key_alias_input",
+                                isMonospace = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}

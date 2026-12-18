@@ -1,0 +1,6 @@
+{
+  "name": "TeriBono",
+  "description": "Minimalist Android App Builder with GitHub Actions CI and live theme studio",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

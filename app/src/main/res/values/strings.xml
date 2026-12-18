@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">TeriBono</string>
+    <string name="step_github">GitHub</string>
+    <string name="step_identity">Identity</string>
+    <string name="step_theme">Theme</string>
+    <string name="step_build">Build</string>
+    <string name="back">Back</string>
+    <string name="next">Next</string>
+    <string name="build_apk">Build APK</string>
+    <string name="download_apk">Download APK</string>
+    <string name="got_it">Got it</string>
+    <string name="update_available">Update Available</string>
+    <string name="update_now">Update</string>
+    <string name="later">Later</string>
+</resources>

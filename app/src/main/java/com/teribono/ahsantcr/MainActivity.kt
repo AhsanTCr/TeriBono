@@ -1,0 +1,289 @@
+package com.teribono.ahsantcr
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.teribono.ahsantcr.model.WizardStep
+import com.teribono.ahsantcr.ui.components.InfoPopupDialog
+import com.teribono.ahsantcr.ui.components.WizardStepBar
+import com.teribono.ahsantcr.ui.screens.BuildProgressScreen
+import com.teribono.ahsantcr.ui.screens.Step1GitHubScreen
+import com.teribono.ahsantcr.ui.screens.Step2IdentityScreen
+import com.teribono.ahsantcr.ui.screens.Step3ThemeStudioScreen
+import com.teribono.ahsantcr.ui.screens.Step4ModulesBuildScreen
+import com.teribono.ahsantcr.ui.theme.SurfaceIndigoTint
+import com.teribono.ahsantcr.ui.theme.TeriBonoTheme
+import com.teribono.ahsantcr.updater.AutoUpdateDialog
+import com.teribono.ahsantcr.viewmodel.BuilderViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            TeriBonoTheme {
+                TeriBonoApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
+    val credentials by viewModel.credentials.collectAsStateWithLifecycle()
+    val config by viewModel.config.collectAsStateWithLifecycle()
+    val currentStep by viewModel.currentStep.collectAsStateWithLifecycle()
+    val isShowingBuildProgress by viewModel.isShowingBuildProgress.collectAsStateWithLifecycle()
+    val buildProgress by viewModel.buildProgress.collectAsStateWithLifecycle()
+    val activeInfoTopic by viewModel.activeInfoTopic.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+
+    if (!isShowingBuildProgress && currentStep != WizardStep.GITHUB_SETUP) {
+        BackHandler {
+            viewModel.previousStep()
+        }
+    }
+
+    activeInfoTopic?.let { topic ->
+        InfoPopupDialog(
+            topic = topic,
+            onDismiss = viewModel::dismissInfo
+        )
+    }
+
+    availableUpdate?.let { update ->
+        AutoUpdateDialog(
+            updateInfo = update,
+            onDismiss = viewModel::dismissUpdateDialog
+        )
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = {
+            if (!isShowingBuildProgress) {
+                val canAdvance = when (currentStep) {
+                    WizardStep.GITHUB_SETUP -> credentials.hasRequiredFields
+                    WizardStep.IDENTITY -> config.isIdentityValid
+                    WizardStep.THEME_STUDIO -> true
+                    WizardStep.MODULES_BUILD -> credentials.hasRequiredFields && config.isIdentityValid
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = 600.dp)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (currentStep != WizardStep.GITHUB_SETUP) {
+                                OutlinedButton(
+                                    onClick = viewModel::previousStep,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 50.dp)
+                                        .testTag("wizard_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.back))
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (currentStep == WizardStep.MODULES_BUILD) {
+                                        viewModel.startBuild()
+                                    } else {
+                                        viewModel.nextStep()
+                                    }
+                                },
+                                enabled = canAdvance,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 50.dp)
+                                    .testTag(
+                                        if (currentStep == WizardStep.MODULES_BUILD) "build_apk_button"
+                                        else "wizard_next_button"
+                                    )
+                            ) {
+                                if (currentStep == WizardStep.MODULES_BUILD) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.RocketLaunch,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(stringResource(R.string.build_apk))
+                                } else {
+                                    Text(stringResource(R.string.next))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Build,
+                                contentDescription = stringResource(R.string.app_name),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SurfaceIndigoTint
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                if (isShowingBuildProgress) {
+                    BuildProgressScreen(
+                        state = buildProgress,
+                        onRetry = viewModel::startBuild,
+                        onBack = viewModel::closeBuildProgress,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    WizardStepBar(
+                        currentStep = currentStep,
+                        canAdvanceFromStep1 = credentials.hasRequiredFields,
+                        onStepSelected = viewModel::goToStep
+                    )
+
+                    AnimatedContent(
+                        targetState = currentStep,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        modifier = Modifier.weight(1f),
+                        label = "wizard_step_content"
+                    ) { step ->
+                        when (step) {
+                            WizardStep.GITHUB_SETUP -> Step1GitHubScreen(
+                                credentials = credentials,
+                                onCredentialsChange = viewModel::updateCredentials,
+                                onInfoClick = viewModel::showInfo
+                            )
+                            WizardStep.IDENTITY -> Step2IdentityScreen(
+                                config = config,
+                                onAppNameChange = viewModel::updateAppName,
+                                onPackageNameChange = viewModel::updatePackageName,
+                                onRepoNameChange = viewModel::updateRepoName,
+                                onPrivateRepoChange = viewModel::updatePrivateRepo,
+                                onInfoClick = viewModel::showInfo
+                            )
+                            WizardStep.THEME_STUDIO -> Step3ThemeStudioScreen(
+                                config = config,
+                                onPrimaryColorChange = viewModel::updatePrimaryColor,
+                                onAccentColorChange = viewModel::updateAccentColor,
+                                onIconBgColorChange = viewModel::updateIconBgColor,
+                                onNavigationStyleChange = viewModel::updateNavigationStyle
+                            )
+                            WizardStep.MODULES_BUILD -> Step4ModulesBuildScreen(
+                                config = config,
+                                onAutoUpdaterChange = viewModel::updateAutoUpdater,
+                                onForceUpdateChange = viewModel::updateForceUpdate,
+                                onOfflineBannerChange = viewModel::updateOfflineBanner,
+                                onInfoClick = viewModel::showInfo
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
