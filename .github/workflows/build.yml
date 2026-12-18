@@ -37,12 +37,22 @@ jobs:
           gradle-version: 9.3.1
 
       - name: Configure Release Keystore
+        env:
+          INPUT_KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          INPUT_REL_STORE_PW: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          INPUT_REL_KEY_PW: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          INPUT_STORE_PW: ${{ secrets.STORE_PASSWORD }}
+          INPUT_KEY_PW: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
+          rm -f my-upload-key.jks
+          if [ -n "$INPUT_KEYSTORE_B64" ]; then
+            printf '%s' "$INPUT_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
+            STORE_PW="${INPUT_REL_STORE_PW:-${INPUT_STORE_PW:-android}}"
+            KEY_PW="${INPUT_REL_KEY_PW:-${INPUT_KEY_PW:-$STORE_PW}}"
           else
             keytool -genkeypair -v \
               -keystore my-upload-key.jks \
+              -storetype JKS \
               -alias upload \
               -keyalg RSA \
               -keysize 2048 \
@@ -50,13 +60,16 @@ jobs:
               -storepass android \
               -keypass android \
               -dname "CN=TeriBono,O=TeriBono,C=US"
+            STORE_PW="android"
+            KEY_PW="android"
           fi
+          echo "::add-mask::$STORE_PW"
+          echo "::add-mask::$KEY_PW"
+          echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD != '' && secrets.RELEASE_STORE_PASSWORD || 'android' }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD != '' && secrets.RELEASE_KEY_PASSWORD || 'android' }}
         run: |
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
