@@ -22,8 +22,14 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set up Android SDK 36
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37" || "$SDKMANAGER" "platform-tools" "platforms;android-36"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
