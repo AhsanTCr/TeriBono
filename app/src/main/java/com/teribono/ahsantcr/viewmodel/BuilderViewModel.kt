@@ -14,18 +14,23 @@ import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
 import com.teribono.ahsantcr.model.ConnectionCheckState
+import com.teribono.ahsantcr.model.DeleteRepoState
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.InfoTopic
+import com.teribono.ahsantcr.model.KeystoreGenState
 import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.model.SavedProjectRecord
 import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.updater.UpdateInfo
+import com.teribono.ahsantcr.utils.KeystoreGenerator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class BuilderViewModel(application: Application) : AndroidViewModel(application) {
@@ -51,6 +56,12 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     private val _connectionState = MutableStateFlow<ConnectionCheckState>(ConnectionCheckState.Idle)
     val connectionState: StateFlow<ConnectionCheckState> = _connectionState.asStateFlow()
+
+    private val _keystoreGenState = MutableStateFlow<KeystoreGenState>(KeystoreGenState.Idle)
+    val keystoreGenState: StateFlow<KeystoreGenState> = _keystoreGenState.asStateFlow()
+
+    private val _deleteRepoState = MutableStateFlow<DeleteRepoState>(DeleteRepoState.Idle)
+    val deleteRepoState: StateFlow<DeleteRepoState> = _deleteRepoState.asStateFlow()
 
     private val _savedProjects = MutableStateFlow(historyRepository.loadProjects())
     val savedProjects: StateFlow<List<SavedProjectRecord>> = _savedProjects.asStateFlow()
@@ -104,6 +115,44 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                 onSuccess = { msg -> ConnectionCheckState.Success(msg) },
                 onFailure = { err -> ConnectionCheckState.Error(err.message ?: "Connection failed") }
             )
+        }
+    }
+
+    fun generateKeystore() {
+        val creds = _credentials.value
+        val password = creds.storePassword
+        val alias = creds.keyAlias.trim().ifBlank { "releasekey" }
+
+        if (password.length < 6) {
+            _keystoreGenState.value = KeystoreGenState.Error("Password needs 6+ characters")
+            return
+        }
+
+        _keystoreGenState.value = KeystoreGenState.Generating
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    KeystoreGenerator.generatePkcs12Keystore(
+                        alias = alias,
+                        password = password
+                    )
+                }
+            }
+            result.onSuccess { generated ->
+                _credentials.update { current ->
+                    val updated = current.copy(
+                        keystoreBase64 = generated.keystoreBase64,
+                        storePassword = password,
+                        keyPassword = password,
+                        keyAlias = generated.alias
+                    )
+                    prefsRepository.saveCredentials(updated)
+                    updated
+                }
+                _keystoreGenState.value = KeystoreGenState.Success("Generated PKCS12 (${generated.alias})")
+            }.onFailure { err ->
+                _keystoreGenState.value = KeystoreGenState.Error(err.message ?: "Generation failed")
+            }
         }
     }
 
@@ -184,6 +233,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeBuildProgress() {
         _isShowingBuildProgress.value = false
+        _deleteRepoState.value = DeleteRepoState.Idle
     }
 
     fun cloneProject(record: SavedProjectRecord) {
@@ -210,6 +260,81 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _savedProjects.value = historyRepository.deleteProject(id)
     }
 
+    fun resetDeleteRepoState() {
+        _deleteRepoState.value = DeleteRepoState.Idle
+    }
+
+    fun deleteSavedProjectRepo(record: SavedProjectRecord) {
+        val (owner, repo) = GitHubEngine.parseOwnerAndRepo(
+            repoUrl = record.repoUrl,
+            fallbackOwner = _credentials.value.username,
+            fallbackRepo = record.newRepoName
+        )
+        deleteGitHubRepo(
+            owner = owner,
+            repoName = repo,
+            historyRecordId = record.id
+        )
+    }
+
+    fun deleteCurrentBuildRepo() {
+        val (owner, repo) = GitHubEngine.parseOwnerAndRepo(
+            repoUrl = _buildProgress.value.repoHtmlUrl.orEmpty(),
+            fallbackOwner = _credentials.value.username,
+            fallbackRepo = _config.value.repoName
+        )
+        deleteGitHubRepo(
+            owner = owner,
+            repoName = repo,
+            onDeleted = {
+                _buildProgress.update { state ->
+                    state.copy(
+                        repoHtmlUrl = null,
+                        actionsUrl = null,
+                        apkDownloadUrl = null
+                    )
+                }
+            }
+        )
+    }
+
+    private fun deleteGitHubRepo(
+        owner: String,
+        repoName: String,
+        historyRecordId: String? = null,
+        onDeleted: () -> Unit = {}
+    ) {
+        val token = _credentials.value.token
+        _deleteRepoState.value = DeleteRepoState.Deleting
+        viewModelScope.launch {
+            val result = gitHubEngine.deleteRepository(
+                token = token,
+                owner = owner,
+                repoName = repoName
+            )
+            result.onSuccess { message ->
+                if (historyRecordId != null) {
+                    _savedProjects.value = historyRepository.deleteProject(historyRecordId)
+                } else {
+                    val targetUrl = "https://github.com/$owner/$repoName".lowercase()
+                    val matchingIds = _savedProjects.value
+                        .filter {
+                            it.repoUrl.trimEnd('/').lowercase() == targetUrl ||
+                                it.newRepoName.equals(repoName, ignoreCase = true)
+                        }
+                        .map { it.id }
+                    matchingIds.forEach { id ->
+                        _savedProjects.value = historyRepository.deleteProject(id)
+                    }
+                }
+                _deleteRepoState.value = DeleteRepoState.Success(message)
+                onDeleted()
+            }.onFailure { err ->
+                _deleteRepoState.value = DeleteRepoState.Error(err.message ?: "Delete failed")
+            }
+        }
+    }
+
     fun startBuild() {
         val creds = _credentials.value
         val cfg = _config.value
@@ -219,6 +344,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         val repo = cfg.repoName.trim()
         val expectedRepoUrl = if (owner.isNotBlank() && repo.isNotBlank()) "https://github.com/$owner/$repo" else null
 
+        _deleteRepoState.value = DeleteRepoState.Idle
         _isShowingBuildProgress.value = true
         _buildProgress.value = BuildProgressState(
             isBuilding = true,

@@ -1,5 +1,8 @@
 package com.teribono.ahsantcr.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -12,7 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -23,11 +29,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.teribono.ahsantcr.model.ConnectionCheckState
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.InfoTopic
+import com.teribono.ahsantcr.model.KeystoreGenState
 import com.teribono.ahsantcr.ui.components.FieldLabelWithInfo
 import com.teribono.ahsantcr.ui.components.ForgeCard
 import com.teribono.ahsantcr.ui.components.ForgeTextField
@@ -35,17 +43,29 @@ import com.teribono.ahsantcr.ui.theme.ForgeEmerald
 import com.teribono.ahsantcr.ui.theme.SurfaceMintTint
 import com.teribono.ahsantcr.ui.theme.SurfaceRoseTint
 import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
+import kotlinx.coroutines.delay
 
 @Composable
 fun Step1GitHubScreen(
     credentials: GitHubCredentials,
     connectionState: ConnectionCheckState,
+    keystoreGenState: KeystoreGenState,
     onCredentialsChange: ((GitHubCredentials) -> GitHubCredentials) -> Unit,
     onVerifyConnection: () -> Unit,
+    onGenerateKeystore: () -> Unit,
     onInfoClick: (InfoTopic) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var signingExpanded by remember { mutableStateOf(credentials.hasReleaseSigning) }
+    var copiedBase64 by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedBase64) {
+        if (copiedBase64) {
+            delay(2000)
+            copiedBase64 = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -256,20 +276,6 @@ fun Step1GitHubScreen(
                     ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FieldLabelWithInfo(label = "Keystore Base64")
-                            ForgeTextField(
-                                value = credentials.keystoreBase64,
-                                onValueChange = { value ->
-                                    onCredentialsChange { it.copy(keystoreBase64 = value) }
-                                },
-                                placeholder = "MIIJ...",
-                                testTag = "keystore_base64_input",
-                                isSecret = true,
-                                isMonospace = true
-                            )
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -278,13 +284,15 @@ fun Step1GitHubScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                FieldLabelWithInfo(label = "Store Password")
+                                FieldLabelWithInfo(label = "Signing Password")
                                 ForgeTextField(
                                     value = credentials.storePassword,
                                     onValueChange = { value ->
-                                        onCredentialsChange { it.copy(storePassword = value) }
+                                        onCredentialsChange {
+                                            it.copy(storePassword = value, keyPassword = value)
+                                        }
                                     },
-                                    placeholder = "••••••",
+                                    placeholder = "app123456",
                                     testTag = "store_password_input",
                                     isSecret = true
                                 )
@@ -293,28 +301,144 @@ fun Step1GitHubScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                FieldLabelWithInfo(label = "Key Password")
+                                FieldLabelWithInfo(label = "Key Alias")
                                 ForgeTextField(
-                                    value = credentials.keyPassword,
+                                    value = credentials.keyAlias,
                                     onValueChange = { value ->
-                                        onCredentialsChange { it.copy(keyPassword = value) }
+                                        onCredentialsChange { it.copy(keyAlias = value) }
                                     },
-                                    placeholder = "••••••",
-                                    testTag = "key_password_input",
-                                    isSecret = true
+                                    placeholder = "releasekey",
+                                    testTag = "key_alias_input",
+                                    isMonospace = true
                                 )
                             }
                         }
 
+                        FilledTonalButton(
+                            onClick = onGenerateKeystore,
+                            enabled = keystoreGenState != KeystoreGenState.Generating,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("generate_keystore_button")
+                        ) {
+                            if (keystoreGenState == KeystoreGenState.Generating) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Generating...")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Generate Keystore")
+                            }
+                        }
+
+                        when (keystoreGenState) {
+                            is KeystoreGenState.Success -> {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SurfaceMintTint,
+                                    border = BorderStroke(1.dp, ForgeEmerald.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("keystore_status_success")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CheckCircle,
+                                            contentDescription = null,
+                                            tint = ForgeEmerald,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = keystoreGenState.message,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            is KeystoreGenState.Error -> {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SurfaceRoseTint,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("keystore_status_error")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = keystoreGenState.message,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FieldLabelWithInfo(label = "Key Alias")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Keystore Base64",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(
+                                            ClipData.newPlainText("Keystore Base64", credentials.keystoreBase64)
+                                        )
+                                        copiedBase64 = true
+                                    },
+                                    enabled = credentials.keystoreBase64.isNotBlank(),
+                                    modifier = Modifier.testTag("copy_keystore_base64_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (copiedBase64) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                        contentDescription = "Copy Base64",
+                                        tint = if (copiedBase64) ForgeEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             ForgeTextField(
-                                value = credentials.keyAlias,
+                                value = credentials.keystoreBase64,
                                 onValueChange = { value ->
-                                    onCredentialsChange { it.copy(keyAlias = value) }
+                                    onCredentialsChange { it.copy(keystoreBase64 = value) }
                                 },
-                                placeholder = "upload",
-                                testTag = "key_alias_input",
+                                placeholder = "MIIJ...",
+                                testTag = "keystore_base64_input",
+                                isSecret = true,
                                 isMonospace = true
                             )
                         }

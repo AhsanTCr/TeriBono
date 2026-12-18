@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -37,6 +38,8 @@ import com.teribono.ahsantcr.model.BuildErrorInfo
 import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
+import com.teribono.ahsantcr.model.DeleteRepoState
+import com.teribono.ahsantcr.ui.components.DeleteRepoStatusBanner
 import com.teribono.ahsantcr.ui.components.ForgeCard
 import com.teribono.ahsantcr.ui.theme.ForgeEmerald
 import com.teribono.ahsantcr.ui.theme.JetBrainsMonoFamily
@@ -48,13 +51,17 @@ import kotlinx.coroutines.delay
 @Composable
 fun BuildProgressScreen(
     state: BuildProgressState,
+    deleteRepoState: DeleteRepoState,
     onRetry: () -> Unit,
+    onDeleteRepo: () -> Unit,
+    onResetDeleteState: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var copiedRepoUrl by remember { mutableStateOf(false) }
     var showErrorInspector by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(copiedRepoUrl) {
         if (copiedRepoUrl) {
@@ -69,6 +76,55 @@ fun BuildProgressScreen(
         ErrorInspectorDialog(
             errorInfo = state.errorInfo,
             onDismiss = { showErrorInspector = false }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Delete Repo?",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = "Permanently delete this repository on GitHub.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteRepo()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_delete_build_repo_button")
+                ) {
+                    Text("Delete Repo")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirm = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cancel_delete_build_repo_button")
+                ) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 
@@ -222,6 +278,11 @@ fun BuildProgressScreen(
                 Text(stringResource(R.string.download_apk))
             }
 
+            DeleteRepoStatusBanner(
+                state = deleteRepoState,
+                onDismiss = onResetDeleteState
+            )
+
             state.repoHtmlUrl?.let { repoUrl ->
                 OutlinedButton(
                     onClick = {
@@ -242,6 +303,33 @@ fun BuildProgressScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(if (copiedRepoUrl) "Copied URL" else "Copy Repo URL")
+                }
+
+                if (!state.isBuilding) {
+                    OutlinedButton(
+                        onClick = {
+                            onResetDeleteState()
+                            showDeleteConfirm = true
+                        },
+                        enabled = deleteRepoState !is DeleteRepoState.Deleting,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("delete_repo_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Delete Repo")
+                    }
                 }
             }
         }

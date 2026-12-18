@@ -10,12 +10,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,19 +31,91 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.teribono.ahsantcr.model.DeleteRepoState
 import com.teribono.ahsantcr.model.SavedProjectRecord
+import com.teribono.ahsantcr.ui.theme.ForgeEmerald
 import com.teribono.ahsantcr.ui.theme.JetBrainsMonoFamily
+import com.teribono.ahsantcr.ui.theme.SurfaceMintTint
+import com.teribono.ahsantcr.ui.theme.SurfaceRoseTint
 import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectHistorySheet(
     projects: List<SavedProjectRecord>,
+    deleteRepoState: DeleteRepoState,
     onCloneConfig: (SavedProjectRecord) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onDeleteGitHubRepo: (SavedProjectRecord) -> Unit,
+    onResetDeleteState: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    var pendingDeleteProject by remember { mutableStateOf<SavedProjectRecord?>(null) }
+
+    pendingDeleteProject?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteProject = null },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Delete ${target.newRepoName}?",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Text(
+                    text = "Delete permanently on GitHub or remove from local history only.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteProject = null
+                        onDeleteGitHubRepo(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_delete_github_repo_button")
+                ) {
+                    Text("Delete Repo")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteProject = null
+                            onDeleteProject(target.id)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_remove_local_button")
+                    ) {
+                        Text("Remove Local")
+                    }
+                    TextButton(
+                        onClick = { pendingDeleteProject = null },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cancel_delete_repo_button")
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -72,6 +151,11 @@ fun ProjectHistorySheet(
                     )
                 }
             }
+
+            DeleteRepoStatusBanner(
+                state = deleteRepoState,
+                onDismiss = onResetDeleteState
+            )
 
             if (projects.isEmpty()) {
                 Surface(
@@ -124,7 +208,135 @@ fun ProjectHistorySheet(
                                 onCloneConfig(project)
                                 onDismiss()
                             },
-                            onDelete = { onDeleteProject(project.id) }
+                            onDelete = {
+                                onResetDeleteState()
+                                pendingDeleteProject = project
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteRepoStatusBanner(
+    state: DeleteRepoState,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (state) {
+        DeleteRepoState.Idle -> Unit
+        DeleteRepoState.Deleting -> {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceSoftTint,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("delete_repo_status_deleting")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = "Deleting repo...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        is DeleteRepoState.Success -> {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceMintTint,
+                border = BorderStroke(1.dp, ForgeEmerald.copy(alpha = 0.35f)),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("delete_repo_status_success")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = ForgeEmerald,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("dismiss_delete_status_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+        is DeleteRepoState.Error -> {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceRoseTint,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("delete_repo_status_error")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("dismiss_delete_status_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }

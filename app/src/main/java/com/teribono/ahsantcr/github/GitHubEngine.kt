@@ -91,6 +91,45 @@ class GitHubEngine(
         }
     }
 
+    suspend fun deleteRepository(
+        token: String,
+        owner: String,
+        repoName: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanToken = sanitizeToken(token)
+        val cleanOwner = owner.trim()
+        val cleanRepo = repoName.trim()
+
+        if (cleanToken.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Enter GitHub token first."))
+        }
+        if (cleanOwner.isBlank() || cleanRepo.isBlank() ||
+            !REPO_SEGMENT_REGEX.matches(cleanOwner) || !REPO_SEGMENT_REGEX.matches(cleanRepo)
+        ) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid owner or repository name."))
+        }
+
+        runCatching {
+            val url = "$API_BASE/repos/${encodePathSegment(cleanOwner)}/${encodePathSegment(cleanRepo)}"
+            val req = authorizedRequest(cleanToken, url).delete().build()
+            client.newCall(req).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    "Deleted $cleanOwner/$cleanRepo"
+                } else {
+                    val apiMsg = extractGitHubMessage(body)
+                    val msg = when (response.code) {
+                        401 -> "Invalid GitHub token (HTTP 401)."
+                        403 -> "Missing 'delete_repo' token scope (HTTP 403)."
+                        404 -> "Repo $cleanOwner/$cleanRepo not found (HTTP 404)."
+                        else -> if (apiMsg.isNotBlank()) "HTTP ${response.code}: $apiMsg" else "Delete failed (HTTP ${response.code})."
+                    }
+                    throw IllegalStateException(msg)
+                }
+            }
+        }
+    }
+
     suspend fun runBuildPipeline(
         credentials: GitHubCredentials,
         config: AppProjectConfig,
@@ -126,8 +165,8 @@ class GitHubEngine(
         // Wait ~3 seconds so GitHub finishes initializing template files
         delay(3000)
 
-        // Stage 2: Inject Release Signing Secrets (If Keystore Provided)
-        if (credentials.keystoreBase64.isNotBlank()) {
+        // Stage 2: Inject Release Signing Secrets (If Keystore + Password Provided)
+        if (credentials.keystoreBase64.isNotBlank() && credentials.storePassword.isNotBlank()) {
             onPhaseUpdate(BuildPhase.SETTING_SECRETS, "Encrypting signing secrets")
             injectReleaseSigningSecrets(
                 githubToken = githubToken,
@@ -189,8 +228,12 @@ class GitHubEngine(
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (response.isSuccessful) {
-                val json = JSONObject(body)
-                return json.optString("html_url").ifBlank { "https://github.com/$githubOwner/$newRepoName" }
+                val htmlUrl = if (body.isNotBlank()) {
+                    runCatching { JSONObject(body).optString("html_url") }.getOrNull().orEmpty()
+                } else {
+                    ""
+                }
+                return htmlUrl.ifBlank { "https://github.com/$githubOwner/$newRepoName" }
             }
             throw GitHubApiException(
                 stage = BuildPhase.CREATING_REPO,
@@ -226,12 +269,14 @@ class GitHubEngine(
             json.getString("key_id") to json.getString("key")
         }
 
+        val alias = credentials.keyAlias.trim().ifBlank { "releasekey" }
+        val signingPassword = credentials.storePassword
         val secrets = linkedMapOf(
             "KEYSTORE_BASE64" to credentials.keystoreBase64.trim(),
-            "RELEASE_STORE_PASSWORD" to credentials.storePassword,
-            "RELEASE_KEY_PASSWORD" to credentials.keyPassword,
-            "KEY_ALIAS" to credentials.keyAlias.trim()
-        ).filterValues { it.isNotEmpty() }
+            "RELEASE_STORE_PASSWORD" to signingPassword,
+            "RELEASE_KEY_PASSWORD" to signingPassword,
+            "KEY_ALIAS" to alias
+        )
 
         for ((secretName, secretValue) in secrets) {
             val encryptedValue = SealedBoxCrypto.sealToBase64(secretValue, publicKey)
@@ -246,6 +291,7 @@ class GitHubEngine(
 
             client.newCall(putReq).execute().use { response ->
                 val body = response.body?.string().orEmpty()
+                // GitHub returns 201 Created or 204 No Content (empty body) on secret upsert
                 if (!response.isSuccessful) {
                     throw GitHubApiException(
                         stage = BuildPhase.SETTING_SECRETS,
@@ -708,10 +754,30 @@ class GitHubEngine(
 
     companion object {
         private const val API_BASE = "https://api.github.com"
+        private val REPO_SEGMENT_REGEX = Regex("^[a-zA-Z0-9._-]+$")
         private val SOURCE_PREFIXES = listOf(
             "app/src/main/java/{{PACKAGE_PATH}}/",
             "app/src/main/java/com/template/app/"
         )
+
+        fun parseOwnerAndRepo(
+            repoUrl: String,
+            fallbackOwner: String,
+            fallbackRepo: String
+        ): Pair<String, String> {
+            val trimmed = repoUrl.trim()
+                .removePrefix("https://github.com/")
+                .removePrefix("http://github.com/")
+                .removePrefix("github.com/")
+                .trimEnd('/')
+                .removeSuffix(".git")
+            val parts = trimmed.split('/').filter { it.isNotBlank() }
+            return if (parts.size >= 2) {
+                parts[0] to parts[1]
+            } else {
+                fallbackOwner.trim() to fallbackRepo.trim()
+            }
+        }
 
         fun sanitizeToken(raw: String): String {
             var t = raw.trim().trim('"', '\'')

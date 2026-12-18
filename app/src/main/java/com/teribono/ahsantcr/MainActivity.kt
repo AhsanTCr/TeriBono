@@ -67,6 +67,8 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     val isShowingBuildProgress by viewModel.isShowingBuildProgress.collectAsStateWithLifecycle()
     val buildProgress by viewModel.buildProgress.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val keystoreGenState by viewModel.keystoreGenState.collectAsStateWithLifecycle()
+    val deleteRepoState by viewModel.deleteRepoState.collectAsStateWithLifecycle()
     val savedProjects by viewModel.savedProjects.collectAsStateWithLifecycle()
     val activeInfoTopic by viewModel.activeInfoTopic.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
@@ -82,9 +84,15 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     if (showHistorySheet) {
         ProjectHistorySheet(
             projects = savedProjects,
+            deleteRepoState = deleteRepoState,
             onCloneConfig = viewModel::cloneProject,
             onDeleteProject = viewModel::deleteProject,
-            onDismiss = { showHistorySheet = false }
+            onDeleteGitHubRepo = viewModel::deleteSavedProjectRepo,
+            onResetDeleteState = viewModel::resetDeleteRepoState,
+            onDismiss = {
+                viewModel.resetDeleteRepoState()
+                showHistorySheet = false
+            }
         )
     }
 
@@ -253,7 +261,10 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                             )
                         }
                         IconButton(
-                            onClick = { showHistorySheet = true },
+                            onClick = {
+                                viewModel.resetDeleteRepoState()
+                                showHistorySheet = true
+                            },
                             modifier = Modifier.testTag("history_button")
                         ) {
                             Icon(
@@ -269,7 +280,10 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                 if (isShowingBuildProgress) {
                     BuildProgressScreen(
                         state = buildProgress,
+                        deleteRepoState = deleteRepoState,
                         onRetry = viewModel::startBuild,
+                        onDeleteRepo = viewModel::deleteCurrentBuildRepo,
+                        onResetDeleteState = viewModel::resetDeleteRepoState,
                         onBack = viewModel::closeBuildProgress,
                         modifier = Modifier.weight(1f)
                     )
@@ -290,8 +304,10 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                             WizardStep.GITHUB_SETUP -> Step1GitHubScreen(
                                 credentials = credentials,
                                 connectionState = connectionState,
+                                keystoreGenState = keystoreGenState,
                                 onCredentialsChange = viewModel::updateCredentials,
                                 onVerifyConnection = viewModel::verifyConnection,
+                                onGenerateKeystore = viewModel::generateKeystore,
                                 onInfoClick = viewModel::showInfo
                             )
                             WizardStep.IDENTITY -> Step2IdentityScreen(

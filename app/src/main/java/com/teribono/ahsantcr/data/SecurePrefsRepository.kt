@@ -38,7 +38,7 @@ class SecurePrefsRepository(context: Context) {
             keystoreBase64 = prefs.getString(KEY_KEYSTORE_BASE64, "") ?: "",
             storePassword = prefs.getString(KEY_STORE_PASSWORD, "") ?: "",
             keyPassword = prefs.getString(KEY_KEY_PASSWORD, "") ?: "",
-            keyAlias = prefs.getString(KEY_KEY_ALIAS, "") ?: ""
+            keyAlias = prefs.getString(KEY_KEY_ALIAS, "releasekey")?.ifBlank { "releasekey" } ?: "releasekey"
         )
     }
 

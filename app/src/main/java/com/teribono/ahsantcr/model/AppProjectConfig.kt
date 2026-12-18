@@ -19,16 +19,13 @@ data class GitHubCredentials(
     val keystoreBase64: String = "",
     val storePassword: String = "",
     val keyPassword: String = "",
-    val keyAlias: String = ""
+    val keyAlias: String = "releasekey"
 ) {
     val hasRequiredFields: Boolean
         get() = token.isNotBlank() && username.isNotBlank() && templateRepo.isNotBlank()
 
     val hasReleaseSigning: Boolean
-        get() = keystoreBase64.isNotBlank() &&
-            storePassword.isNotBlank() &&
-            keyPassword.isNotBlank() &&
-            keyAlias.isNotBlank()
+        get() = keystoreBase64.isNotBlank() && storePassword.isNotBlank()
 
     companion object {
         const val DEFAULT_TEMPLATE_REPO = "ahsantcr/SupinoRatcher"
@@ -103,6 +100,20 @@ sealed interface ConnectionCheckState {
     data class Error(val message: String) : ConnectionCheckState
 }
 
+sealed interface KeystoreGenState {
+    data object Idle : KeystoreGenState
+    data object Generating : KeystoreGenState
+    data class Success(val message: String) : KeystoreGenState
+    data class Error(val message: String) : KeystoreGenState
+}
+
+sealed interface DeleteRepoState {
+    data object Idle : DeleteRepoState
+    data object Deleting : DeleteRepoState
+    data class Success(val message: String) : DeleteRepoState
+    data class Error(val message: String) : DeleteRepoState
+}
+
 data class SavedProjectRecord(
     val id: String,
     val appName: String,
@@ -124,7 +135,7 @@ data class SavedProjectRecord(
 enum class InfoTopic(val title: String, val message: String) {
     GITHUB_TOKEN(
         title = "GitHub Token",
-        message = "Go to GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token. Check 'repo' and 'workflow', copy the ghp_... value, and paste it here."
+        message = "Go to GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token. Check 'repo' and 'workflow' (plus 'delete_repo' to delete repos in-app), copy the ghp_... value, and paste it here."
     ),
     TEMPLATE_REPO(
         title = "Template Repo",

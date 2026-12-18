@@ -90,4 +90,20 @@ class TeriBonoUnitTest {
         val sealed = SealedBoxCrypto.seal(secret, recipientPk)
         assertEquals(32 + 16 + secret.size, sealed.size)
     }
+
+    @Test
+    fun gitHubEngine_parsesOwnerAndRepoFromUrlWithFallback() {
+        assertEquals(
+            "ahsantcr" to "demo-app",
+            GitHubEngine.parseOwnerAndRepo("https://github.com/ahsantcr/demo-app/", "fallback", "repo")
+        )
+        assertEquals(
+            "ahsantcr" to "demo-app",
+            GitHubEngine.parseOwnerAndRepo("https://github.com/ahsantcr/demo-app.git", "fallback", "repo")
+        )
+        assertEquals(
+            "ahsantcr" to "my-repo",
+            GitHubEngine.parseOwnerAndRepo("", "ahsantcr", "my-repo")
+        )
+    }
 }
