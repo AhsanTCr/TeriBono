@@ -15,7 +15,7 @@ enum class NavigationStyle(val label: String) {
 data class GitHubCredentials(
     val token: String = "",
     val username: String = "",
-    val templateRepo: String = "Master-Android-Template",
+    val templateRepo: String = DEFAULT_TEMPLATE_REPO,
     val keystoreBase64: String = "",
     val storePassword: String = "",
     val keyPassword: String = "",
@@ -29,6 +29,10 @@ data class GitHubCredentials(
             storePassword.isNotBlank() &&
             keyPassword.isNotBlank() &&
             keyAlias.isNotBlank()
+
+    companion object {
+        const val DEFAULT_TEMPLATE_REPO = "ahsantcr/SupinoRatcher"
+    }
 }
 
 data class AppProjectConfig(
@@ -51,10 +55,10 @@ data class AppProjectConfig(
 }
 
 enum class BuildPhase(val stepNumber: Int, val title: String) {
-    CREATING_REPO(1, "Creating Repo"),
-    SETTING_SECRETS(2, "Setting Secrets"),
-    PUSHING_CODE(3, "Pushing Code"),
-    COMPILING_APK(4, "Compiling APK")
+    CREATING_REPO(1, "Generate Repo"),
+    SETTING_SECRETS(2, "Set Secrets"),
+    PUSHING_CODE(3, "Single Commit"),
+    COMPILING_APK(4, "Actions Build")
 }
 
 enum class BuildStepStatus {
@@ -70,20 +74,52 @@ data class BuildStepItem(
     val detail: String = ""
 )
 
+data class BuildErrorInfo(
+    val stageTitle: String,
+    val shortMessage: String,
+    val httpStatusCode: Int? = null,
+    val rawResponse: String = ""
+)
+
 data class BuildProgressState(
     val isBuilding: Boolean = false,
     val steps: List<BuildStepItem> = BuildPhase.entries.map { BuildStepItem(it) },
     val repoHtmlUrl: String? = null,
     val actionsUrl: String? = null,
     val apkDownloadUrl: String? = null,
-    val errorMessage: String? = null
+    val errorInfo: BuildErrorInfo? = null
 ) {
     val isComplete: Boolean
         get() = steps.all { it.status == BuildStepStatus.DONE }
 
     val hasFailed: Boolean
-        get() = errorMessage != null || steps.any { it.status == BuildStepStatus.FAILED }
+        get() = errorInfo != null || steps.any { it.status == BuildStepStatus.FAILED }
 }
+
+sealed interface ConnectionCheckState {
+    data object Idle : ConnectionCheckState
+    data object Checking : ConnectionCheckState
+    data class Success(val message: String) : ConnectionCheckState
+    data class Error(val message: String) : ConnectionCheckState
+}
+
+data class SavedProjectRecord(
+    val id: String,
+    val appName: String,
+    val packageName: String,
+    val newRepoName: String,
+    val primaryColorHex: String,
+    val accentColorHex: String,
+    val iconBgColorHex: String,
+    val navStyle: NavigationStyle,
+    val enableUpdater: Boolean,
+    val enableForceUpdate: Boolean,
+    val enableOfflineBanner: Boolean,
+    val isPrivateRepo: Boolean,
+    val apkDownloadUrl: String,
+    val repoUrl: String,
+    val timestamp: Long
+)
 
 enum class InfoTopic(val title: String, val message: String) {
     GITHUB_TOKEN(
@@ -92,7 +128,7 @@ enum class InfoTopic(val title: String, val message: String) {
     ),
     TEMPLATE_REPO(
         title = "Template Repo",
-        message = "Source GitHub template repository used to generate your new app project."
+        message = "Source GitHub template repository (default: ahsantcr/SupinoRatcher) used to generate your new app project."
     ),
     RELEASE_SIGNING(
         title = "Release Signing",

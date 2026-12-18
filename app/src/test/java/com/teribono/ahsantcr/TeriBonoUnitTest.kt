@@ -3,6 +3,7 @@ package com.teribono.ahsantcr
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.github.SealedBoxCrypto
 import com.teribono.ahsantcr.model.AppProjectConfig
+import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import org.junit.Assert.assertEquals
@@ -13,7 +14,7 @@ import org.junit.Test
 class TeriBonoUnitTest {
 
     @Test
-    fun gitHubEngine_replacesAllTemplatePlaceholdersCorrectly() {
+    fun gitHubEngine_replacesAllSupinoRatcherPlaceholdersCorrectly() {
         val engine = GitHubEngine()
         val config = AppProjectConfig(
             appName = "PocketCalc",
@@ -24,11 +25,13 @@ class TeriBonoUnitTest {
             iconBgColorHex = "#EEF2FF",
             navigationStyle = NavigationStyle.BOTTOM_BAR,
             enableAutoUpdater = true,
-            enableForceUpdate = false
+            enableForceUpdate = false,
+            enableOfflineBanner = true
         )
 
         val template = """
-            package com.template.app
+            package {{PACKAGE_NAME}}
+            // path: app/src/main/java/{{PACKAGE_PATH}}/MainActivity.kt
             val appName = "{{APP_NAME}}"
             val pkg = "{{PACKAGE_NAME}}"
             val primary = Color({{PRIMARY_COLOR_HEX}})
@@ -36,12 +39,15 @@ class TeriBonoUnitTest {
             val iconBg = "{{ICON_BG_HEX}}"
             val updater = {{ENABLE_UPDATER}}
             val force = {{FORCE_UPDATE}}
+            val offline = {{ENABLE_OFFLINE_BANNER}}
             val nav = "{{NAV_STYLE}}"
+            val updateTitle = "{{UPDATE_DIALOG_TITLE}}"
         """.trimIndent()
 
         val result = engine.applyPlaceholders(template, config, "ahsantcr")
 
         assertTrue(result.contains("package com.app.pocketcalc"))
+        assertTrue(result.contains("app/src/main/java/com/app/pocketcalc/MainActivity.kt"))
         assertTrue(result.contains("val appName = \"PocketCalc\""))
         assertTrue(result.contains("val pkg = \"com.app.pocketcalc\""))
         assertTrue(result.contains("Color(0xFF4F46E5)"))
@@ -49,8 +55,16 @@ class TeriBonoUnitTest {
         assertTrue(result.contains("val iconBg = \"#EEF2FF\""))
         assertTrue(result.contains("val updater = true"))
         assertTrue(result.contains("val force = false"))
+        assertTrue(result.contains("val offline = true"))
         assertTrue(result.contains("val nav = \"BOTTOM_BAR\""))
+        assertTrue(result.contains("val updateTitle = \"Update PocketCalc\""))
         assertFalse(result.contains("{{"))
+    }
+
+    @Test
+    fun defaultTemplateRepo_matchesSupinoRatcher() {
+        assertEquals("ahsantcr/SupinoRatcher", GitHubCredentials.DEFAULT_TEMPLATE_REPO)
+        assertEquals("ahsantcr/TeriBono", BuildConfig.GITHUB_REPO)
     }
 
     @Test

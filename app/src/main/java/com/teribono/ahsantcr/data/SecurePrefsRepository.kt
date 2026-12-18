@@ -31,8 +31,9 @@ class SecurePrefsRepository(context: Context) {
         return GitHubCredentials(
             token = prefs.getString(KEY_TOKEN, "") ?: "",
             username = prefs.getString(KEY_USERNAME, "") ?: "",
-            templateRepo = prefs.getString(KEY_TEMPLATE_REPO, DEFAULT_TEMPLATE_REPO)
-                ?.ifBlank { DEFAULT_TEMPLATE_REPO } ?: DEFAULT_TEMPLATE_REPO,
+            templateRepo = prefs.getString(KEY_TEMPLATE_REPO, GitHubCredentials.DEFAULT_TEMPLATE_REPO)
+                ?.ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
+                ?: GitHubCredentials.DEFAULT_TEMPLATE_REPO,
             keystoreBase64 = prefs.getString(KEY_KEYSTORE_BASE64, "") ?: "",
             storePassword = prefs.getString(KEY_STORE_PASSWORD, "") ?: "",
             keyPassword = prefs.getString(KEY_KEY_PASSWORD, "") ?: "",
@@ -44,7 +45,10 @@ class SecurePrefsRepository(context: Context) {
         prefs.edit()
             .putString(KEY_TOKEN, credentials.token.trim())
             .putString(KEY_USERNAME, credentials.username.trim())
-            .putString(KEY_TEMPLATE_REPO, credentials.templateRepo.trim().ifBlank { DEFAULT_TEMPLATE_REPO })
+            .putString(
+                KEY_TEMPLATE_REPO,
+                credentials.templateRepo.trim().ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
+            )
             .putString(KEY_KEYSTORE_BASE64, credentials.keystoreBase64.trim())
             .putString(KEY_STORE_PASSWORD, credentials.storePassword)
             .putString(KEY_KEY_PASSWORD, credentials.keyPassword)
@@ -55,7 +59,6 @@ class SecurePrefsRepository(context: Context) {
     companion object {
         private const val PREFS_FILE = "teribono_secure_prefs"
         private const val FALLBACK_PREFS_FILE = "teribono_prefs_fallback"
-        private const val DEFAULT_TEMPLATE_REPO = "Master-Android-Template"
 
         private const val KEY_TOKEN = "github_token"
         private const val KEY_USERNAME = "github_username"

@@ -17,10 +17,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.ui.components.InfoPopupDialog
+import com.teribono.ahsantcr.ui.components.ProjectHistorySheet
 import com.teribono.ahsantcr.ui.components.WizardStepBar
 import com.teribono.ahsantcr.ui.screens.BuildProgressScreen
 import com.teribono.ahsantcr.ui.screens.Step1GitHubScreen
@@ -61,13 +66,26 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     val currentStep by viewModel.currentStep.collectAsStateWithLifecycle()
     val isShowingBuildProgress by viewModel.isShowingBuildProgress.collectAsStateWithLifecycle()
     val buildProgress by viewModel.buildProgress.collectAsStateWithLifecycle()
+    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val savedProjects by viewModel.savedProjects.collectAsStateWithLifecycle()
     val activeInfoTopic by viewModel.activeInfoTopic.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+
+    var showHistorySheet by remember { mutableStateOf(false) }
 
     if (!isShowingBuildProgress && currentStep != WizardStep.GITHUB_SETUP) {
         BackHandler {
             viewModel.previousStep()
         }
+    }
+
+    if (showHistorySheet) {
+        ProjectHistorySheet(
+            projects = savedProjects,
+            onCloneConfig = viewModel::cloneProject,
+            onDeleteProject = viewModel::deleteProject,
+            onDismiss = { showHistorySheet = false }
+        )
     }
 
     activeInfoTopic?.let { topic ->
@@ -219,16 +237,32 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                         )
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SurfaceIndigoTint
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SurfaceIndigoTint
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showHistorySheet = true },
+                            modifier = Modifier.testTag("history_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = "History",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
 
@@ -255,7 +289,9 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                         when (step) {
                             WizardStep.GITHUB_SETUP -> Step1GitHubScreen(
                                 credentials = credentials,
+                                connectionState = connectionState,
                                 onCredentialsChange = viewModel::updateCredentials,
+                                onVerifyConnection = viewModel::verifyConnection,
                                 onInfoClick = viewModel::showInfo
                             )
                             WizardStep.IDENTITY -> Step2IdentityScreen(

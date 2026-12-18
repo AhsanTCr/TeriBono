@@ -3,16 +3,21 @@ package com.teribono.ahsantcr.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.teribono.ahsantcr.data.ProjectHistoryRepository
 import com.teribono.ahsantcr.data.SecurePrefsRepository
+import com.teribono.ahsantcr.github.GitHubApiException
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.model.AppProjectConfig
+import com.teribono.ahsantcr.model.BuildErrorInfo
 import com.teribono.ahsantcr.model.BuildPhase
 import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
+import com.teribono.ahsantcr.model.ConnectionCheckState
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.InfoTopic
 import com.teribono.ahsantcr.model.NavigationStyle
+import com.teribono.ahsantcr.model.SavedProjectRecord
 import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.updater.UpdateInfo
@@ -21,10 +26,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class BuilderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepository = SecurePrefsRepository(application)
+    private val historyRepository = ProjectHistoryRepository(application)
     private val gitHubEngine = GitHubEngine()
 
     private val _credentials = MutableStateFlow(prefsRepository.loadCredentials())
@@ -41,6 +48,12 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     private val _buildProgress = MutableStateFlow(BuildProgressState())
     val buildProgress: StateFlow<BuildProgressState> = _buildProgress.asStateFlow()
+
+    private val _connectionState = MutableStateFlow<ConnectionCheckState>(ConnectionCheckState.Idle)
+    val connectionState: StateFlow<ConnectionCheckState> = _connectionState.asStateFlow()
+
+    private val _savedProjects = MutableStateFlow(historyRepository.loadProjects())
+    val savedProjects: StateFlow<List<SavedProjectRecord>> = _savedProjects.asStateFlow()
 
     private val _activeInfoTopic = MutableStateFlow<InfoTopic?>(null)
     val activeInfoTopic: StateFlow<InfoTopic?> = _activeInfoTopic.asStateFlow()
@@ -74,6 +87,23 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             val updated = transform(current)
             prefsRepository.saveCredentials(updated)
             updated
+        }
+        _connectionState.value = ConnectionCheckState.Idle
+    }
+
+    fun verifyConnection() {
+        val creds = _credentials.value
+        _connectionState.value = ConnectionCheckState.Checking
+        viewModelScope.launch {
+            val result = gitHubEngine.verifyConnection(
+                token = creds.token,
+                githubOwner = creds.username,
+                templateRepo = creds.templateRepo
+            )
+            _connectionState.value = result.fold(
+                onSuccess = { msg -> ConnectionCheckState.Success(msg) },
+                onFailure = { err -> ConnectionCheckState.Error(err.message ?: "Connection failed") }
+            )
         }
     }
 
@@ -156,6 +186,30 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _isShowingBuildProgress.value = false
     }
 
+    fun cloneProject(record: SavedProjectRecord) {
+        packageManuallyEdited = true
+        repoManuallyEdited = true
+        _config.value = AppProjectConfig(
+            appName = record.appName,
+            packageName = record.packageName,
+            repoName = record.newRepoName,
+            isPrivateRepo = record.isPrivateRepo,
+            primaryColorHex = record.primaryColorHex,
+            accentColorHex = record.accentColorHex,
+            iconBgColorHex = record.iconBgColorHex,
+            navigationStyle = record.navStyle,
+            enableAutoUpdater = record.enableUpdater,
+            enableForceUpdate = record.enableForceUpdate,
+            enableOfflineBanner = record.enableOfflineBanner
+        )
+        _isShowingBuildProgress.value = false
+        _currentStep.value = WizardStep.IDENTITY
+    }
+
+    fun deleteProject(id: String) {
+        _savedProjects.value = historyRepository.deleteProject(id)
+    }
+
     fun startBuild() {
         val creds = _credentials.value
         val cfg = _config.value
@@ -203,6 +257,26 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             }
 
             result.onSuccess { outcome ->
+                _savedProjects.value = historyRepository.saveProject(
+                    SavedProjectRecord(
+                        id = UUID.randomUUID().toString(),
+                        appName = cfg.appName.trim(),
+                        packageName = cfg.packageName.trim(),
+                        newRepoName = cfg.repoName.trim(),
+                        primaryColorHex = cfg.primaryColorHex,
+                        accentColorHex = cfg.accentColorHex,
+                        iconBgColorHex = cfg.iconBgColorHex,
+                        navStyle = cfg.navigationStyle,
+                        enableUpdater = cfg.enableAutoUpdater,
+                        enableForceUpdate = cfg.enableForceUpdate,
+                        enableOfflineBanner = cfg.enableOfflineBanner,
+                        isPrivateRepo = cfg.isPrivateRepo,
+                        apkDownloadUrl = outcome.apkDownloadUrl,
+                        repoUrl = outcome.repoHtmlUrl,
+                        timestamp = System.currentTimeMillis()
+                    )
+                )
+
                 _buildProgress.update { state ->
                     state.copy(
                         isBuilding = false,
@@ -210,23 +284,35 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                         repoHtmlUrl = outcome.repoHtmlUrl,
                         actionsUrl = outcome.actionsUrl,
                         apkDownloadUrl = outcome.apkDownloadUrl,
-                        errorMessage = null
+                        errorInfo = null
                     )
                 }
             }.onFailure { err ->
+                val errorInfo = if (err is GitHubApiException) {
+                    err.toBuildErrorInfo()
+                } else {
+                    BuildErrorInfo(
+                        stageTitle = currentActivePhase.title,
+                        shortMessage = err.message ?: "Build failed",
+                        httpStatusCode = null,
+                        rawResponse = err.stackTraceToString().take(1500)
+                    )
+                }
+                val failedStage = if (err is GitHubApiException) err.stage else currentActivePhase
+
                 _buildProgress.update { state ->
                     state.copy(
                         isBuilding = false,
                         steps = state.steps.map { item ->
                             when {
-                                item.phase == currentActivePhase ->
-                                    item.copy(status = BuildStepStatus.FAILED, detail = err.message ?: "Failed")
-                                item.phase.stepNumber < currentActivePhase.stepNumber ->
+                                item.phase == failedStage ->
+                                    item.copy(status = BuildStepStatus.FAILED, detail = errorInfo.shortMessage)
+                                item.phase.stepNumber < failedStage.stepNumber ->
                                     item.copy(status = BuildStepStatus.DONE)
                                 else -> item
                             }
                         },
-                        errorMessage = err.message ?: "Build failed"
+                        errorInfo = errorInfo
                     )
                 }
             }

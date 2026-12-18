@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
@@ -23,17 +25,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.teribono.ahsantcr.model.ConnectionCheckState
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.InfoTopic
 import com.teribono.ahsantcr.ui.components.FieldLabelWithInfo
 import com.teribono.ahsantcr.ui.components.ForgeCard
 import com.teribono.ahsantcr.ui.components.ForgeTextField
+import com.teribono.ahsantcr.ui.theme.ForgeEmerald
+import com.teribono.ahsantcr.ui.theme.SurfaceMintTint
+import com.teribono.ahsantcr.ui.theme.SurfaceRoseTint
 import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
 
 @Composable
 fun Step1GitHubScreen(
     credentials: GitHubCredentials,
+    connectionState: ConnectionCheckState,
     onCredentialsChange: ((GitHubCredentials) -> GitHubCredentials) -> Unit,
+    onVerifyConnection: () -> Unit,
     onInfoClick: (InfoTopic) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -67,25 +75,123 @@ fun Step1GitHubScreen(
                 ForgeTextField(
                     value = credentials.username,
                     onValueChange = { value -> onCredentialsChange { it.copy(username = value) } },
-                    placeholder = "octocat",
+                    placeholder = "ahsantcr",
                     testTag = "github_username_input",
                     isMonospace = true
                 )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FieldLabelWithInfo(
-                    label = "Template Repo",
-                    infoTopic = InfoTopic.TEMPLATE_REPO,
-                    onInfoClick = onInfoClick
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Template Repo",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = { onInfoClick(InfoTopic.TEMPLATE_REPO) },
+                        modifier = Modifier.testTag("info_template_repo")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Template Repo info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = onVerifyConnection,
+                        enabled = connectionState != ConnectionCheckState.Checking,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("verify_connection_button")
+                    ) {
+                        if (connectionState == ConnectionCheckState.Checking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Checking")
+                        } else {
+                            Text("Verify Connection")
+                        }
+                    }
+                }
+
                 ForgeTextField(
                     value = credentials.templateRepo,
                     onValueChange = { value -> onCredentialsChange { it.copy(templateRepo = value) } },
-                    placeholder = "Master-Android-Template",
+                    placeholder = GitHubCredentials.DEFAULT_TEMPLATE_REPO,
                     testTag = "template_repo_input",
                     isMonospace = true
                 )
+
+                when (connectionState) {
+                    is ConnectionCheckState.Success -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurfaceMintTint,
+                            border = BorderStroke(1.dp, ForgeEmerald.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .testTag("connection_status_success")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = ForgeEmerald,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = connectionState.message,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                    is ConnectionCheckState.Error -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurfaceRoseTint,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .testTag("connection_status_error")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = connectionState.message,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
             }
         }
 

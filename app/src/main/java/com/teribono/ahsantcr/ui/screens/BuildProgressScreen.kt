@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -32,13 +33,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.teribono.ahsantcr.R
+import com.teribono.ahsantcr.model.BuildErrorInfo
 import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
 import com.teribono.ahsantcr.ui.components.ForgeCard
 import com.teribono.ahsantcr.ui.theme.ForgeEmerald
+import com.teribono.ahsantcr.ui.theme.JetBrainsMonoFamily
 import com.teribono.ahsantcr.ui.theme.SurfaceMintTint
 import com.teribono.ahsantcr.ui.theme.SurfaceRoseTint
+import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
 import kotlinx.coroutines.delay
 
 @Composable
@@ -50,6 +54,7 @@ fun BuildProgressScreen(
 ) {
     val context = LocalContext.current
     var copiedRepoUrl by remember { mutableStateOf(false) }
+    var showErrorInspector by remember { mutableStateOf(false) }
 
     LaunchedEffect(copiedRepoUrl) {
         if (copiedRepoUrl) {
@@ -59,6 +64,13 @@ fun BuildProgressScreen(
     }
 
     BackHandler(onBack = onBack)
+
+    if (showErrorInspector && state.errorInfo != null) {
+        ErrorInspectorDialog(
+            errorInfo = state.errorInfo,
+            onDismiss = { showErrorInspector = false }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -101,7 +113,7 @@ fun BuildProgressScreen(
             }
         }
 
-        if (state.errorMessage != null) {
+        state.errorInfo?.let { error ->
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = SurfaceRoseTint,
@@ -110,27 +122,49 @@ fun BuildProgressScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = state.errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = error.shortMessage,
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.error
                     )
-                    OutlinedButton(
-                        onClick = onRetry,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("retry_build_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Retry")
+                        OutlinedButton(
+                            onClick = { showErrorInspector = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("inspect_error_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BugReport,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Inspect Error")
+                        }
+                        Button(
+                            onClick = onRetry,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("retry_build_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Retry")
+                        }
                     }
                 }
             }
@@ -212,6 +246,107 @@ fun BuildProgressScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ErrorInspectorDialog(
+    errorInfo: BuildErrorInfo,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+
+    val formattedError = buildString {
+        appendLine("Stage: ${errorInfo.stageTitle}")
+        errorInfo.httpStatusCode?.let { appendLine("HTTP Status: $it") }
+        appendLine("Message: ${errorInfo.shortMessage}")
+        if (errorInfo.rawResponse.isNotBlank()) {
+            appendLine()
+            appendLine(errorInfo.rawResponse)
+        }
+    }.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Error Details",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                errorInfo.httpStatusCode?.let { code ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SurfaceRoseTint
+                    ) {
+                        Text(
+                            text = "HTTP $code",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SurfaceSoftTint,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+            ) {
+                Text(
+                    text = formattedError,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Error Details", formattedError))
+                    copied = true
+                },
+                modifier = Modifier.testTag("copy_error_button")
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (copied) "Copied" else "Copy Error")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("close_error_inspector_button")
+            ) {
+                Text("Close")
+            }
+        }
+    )
 }
 
 @Composable
