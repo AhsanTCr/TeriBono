@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,13 +33,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.teribono.ahsantcr.R
+import com.teribono.ahsantcr.model.ActionsJobInfo
 import com.teribono.ahsantcr.model.BuildErrorInfo
 import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
 import com.teribono.ahsantcr.model.DeleteRepoState
+import com.teribono.ahsantcr.model.JobLogState
 import com.teribono.ahsantcr.ui.components.DeleteRepoStatusBanner
 import com.teribono.ahsantcr.ui.components.ForgeCard
 import com.teribono.ahsantcr.ui.theme.ForgeEmerald
@@ -51,8 +55,11 @@ import kotlinx.coroutines.delay
 @Composable
 fun BuildProgressScreen(
     state: BuildProgressState,
+    jobLogState: JobLogState,
     deleteRepoState: DeleteRepoState,
     onRetry: () -> Unit,
+    onLoadJobLog: (Long, String) -> Unit,
+    onClearJobLog: () -> Unit,
     onDeleteRepo: () -> Unit,
     onResetDeleteState: () -> Unit,
     onBack: () -> Unit,
@@ -76,6 +83,13 @@ fun BuildProgressScreen(
         ErrorInspectorDialog(
             errorInfo = state.errorInfo,
             onDismiss = { showErrorInspector = false }
+        )
+    }
+
+    if (jobLogState !is JobLogState.Idle) {
+        JobLogDialog(
+            state = jobLogState,
+            onDismiss = onClearJobLog
         )
     }
 
@@ -166,6 +180,15 @@ fun BuildProgressScreen(
                 if (index < state.steps.lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
+            }
+        }
+
+        if (state.jobs.isNotEmpty()) {
+            state.jobs.forEach { job ->
+                ActionsJobCard(
+                    job = job,
+                    onViewLog = { onLoadJobLog(job.jobId, job.name) }
+                )
             }
         }
 
@@ -502,4 +525,206 @@ private fun BuildStepRow(step: BuildStepItem) {
             }
         }
     }
+}
+
+@Composable
+private fun ActionsJobCard(
+    job: ActionsJobInfo,
+    onViewLog: () -> Unit
+) {
+    ForgeCard(containerColor = SurfaceSoftTint) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = job.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (job.jobId > 0L) {
+                TextButton(
+                    onClick = onViewLog,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("view_job_log_${job.jobId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Terminal,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("View Log")
+                }
+            }
+        }
+
+        if (job.steps.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                job.steps.forEach { step ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when {
+                            step.status == "in_progress" -> CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp
+                            )
+                            step.conclusion == "success" -> Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = "Passed",
+                                tint = ForgeEmerald,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            step.conclusion == "failure" || step.conclusion == "cancelled" -> Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = "Failed",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Outlined.RadioButtonUnchecked,
+                                contentDescription = "Queued",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = step.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (step.conclusion == "failure") {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JobLogDialog(
+    state: JobLogState,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+
+    val title = when (state) {
+        is JobLogState.Loading -> state.jobName
+        is JobLogState.Loaded -> state.jobName
+        is JobLogState.Error -> state.jobName
+        JobLogState.Idle -> "Job Log"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            when (state) {
+                is JobLogState.Loading -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Loading logs...", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                is JobLogState.Error -> {
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                is JobLogState.Loaded -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurfaceSoftTint,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp)
+                    ) {
+                        Text(
+                            text = state.text,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        )
+                    }
+                }
+                JobLogState.Idle -> Unit
+            }
+        },
+        confirmButton = {
+            if (state is JobLogState.Loaded) {
+                Button(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Job Log", state.text))
+                        copied = true
+                    },
+                    modifier = Modifier.testTag("copy_job_log_button")
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (copied) "Copied" else "Copy Log")
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        },
+        dismissButton = {
+            if (state is JobLogState.Loaded) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("close_job_log_button")
+                ) {
+                    Text("Close")
+                }
+            }
+        }
+    )
 }

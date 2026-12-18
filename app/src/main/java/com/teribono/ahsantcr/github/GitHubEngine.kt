@@ -1,10 +1,14 @@
 package com.teribono.ahsantcr.github
 
 import android.util.Base64
+import com.teribono.ahsantcr.model.ActionsJobInfo
+import com.teribono.ahsantcr.model.ActionsJobStep
 import com.teribono.ahsantcr.model.AppProjectConfig
 import com.teribono.ahsantcr.model.BuildErrorInfo
 import com.teribono.ahsantcr.model.BuildPhase
 import com.teribono.ahsantcr.model.GitHubCredentials
+import com.teribono.ahsantcr.model.RepoAvailabilityState
+import com.teribono.ahsantcr.utils.LauncherIconGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -130,10 +134,107 @@ class GitHubEngine(
         }
     }
 
+    suspend fun checkRepoAvailability(
+        token: String,
+        owner: String,
+        repoName: String
+    ): RepoAvailabilityState = withContext(Dispatchers.IO) {
+        val cleanToken = sanitizeToken(token)
+        val cleanOwner = owner.trim()
+        val cleanRepo = repoName.trim()
+
+        if (cleanToken.isBlank()) {
+            return@withContext RepoAvailabilityState.Error("Enter GitHub token first.")
+        }
+        if (cleanOwner.isBlank() || cleanRepo.isBlank() ||
+            !REPO_SEGMENT_REGEX.matches(cleanOwner) || !REPO_SEGMENT_REGEX.matches(cleanRepo)
+        ) {
+            return@withContext RepoAvailabilityState.Error("Invalid owner or repo name.")
+        }
+
+        runCatching {
+            val url = "$API_BASE/repos/${encodePathSegment(cleanOwner)}/${encodePathSegment(cleanRepo)}"
+            val req = authorizedRequest(cleanToken, url).get().build()
+            client.newCall(req).execute().use { response ->
+                when (response.code) {
+                    404 -> RepoAvailabilityState.Available("$cleanOwner/$cleanRepo is available")
+                    in 200..299 -> RepoAvailabilityState.Taken("$cleanOwner/$cleanRepo already exists")
+                    401 -> RepoAvailabilityState.Error("Invalid GitHub token (HTTP 401).")
+                    else -> RepoAvailabilityState.Error("Check failed (HTTP ${response.code}).")
+                }
+            }
+        }.getOrElse { err ->
+            RepoAvailabilityState.Error(err.message ?: "Check failed.")
+        }
+    }
+
+    suspend fun fetchJobLogTail(
+        token: String,
+        owner: String,
+        repoName: String,
+        jobId: Long,
+        maxLines: Int = 80
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanToken = sanitizeToken(token)
+        if (cleanToken.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Enter GitHub token first."))
+        }
+        runCatching {
+            val url = "$API_BASE/repos/${encodePathSegment(owner.trim())}/${encodePathSegment(repoName.trim())}/actions/jobs/$jobId/logs"
+            val req = authorizedRequest(cleanToken, url).get().build()
+            client.newCall(req).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Logs unavailable (HTTP ${response.code}).")
+                }
+                val lines = text.lines()
+                if (lines.size <= maxLines) text.ifBlank { "No log output yet." }
+                else lines.takeLast(maxLines).joinToString("\n")
+            }
+        }
+    }
+
+    suspend fun resumePolling(
+        token: String,
+        owner: String,
+        repoName: String,
+        repoHtmlUrl: String,
+        actionsUrl: String,
+        targetCommitSha: String,
+        knownRunId: Long? = null,
+        onStatus: (String) -> Unit,
+        onRunDiscovered: (Long) -> Unit,
+        onJobsUpdate: (List<ActionsJobInfo>) -> Unit
+    ): BuildOutcome = withContext(Dispatchers.IO) {
+        val cleanToken = sanitizeToken(token)
+        if (cleanToken.isBlank()) {
+            throw GitHubApiException(BuildPhase.COMPILING_APK, "GitHub token is required.")
+        }
+        val apkDownloadUrl = pollActionsAndResolveApk(
+            githubToken = cleanToken,
+            githubOwner = owner.trim(),
+            newRepoName = repoName.trim(),
+            targetCommitSha = targetCommitSha,
+            actionsUrl = actionsUrl,
+            knownRunId = knownRunId,
+            onStatus = onStatus,
+            onRunDiscovered = onRunDiscovered,
+            onJobsUpdate = onJobsUpdate
+        )
+        BuildOutcome(
+            repoHtmlUrl = repoHtmlUrl,
+            actionsUrl = actionsUrl,
+            apkDownloadUrl = apkDownloadUrl
+        )
+    }
+
     suspend fun runBuildPipeline(
         credentials: GitHubCredentials,
         config: AppProjectConfig,
-        onPhaseUpdate: (BuildPhase, String) -> Unit
+        onPhaseUpdate: (BuildPhase, String) -> Unit,
+        onCommitReady: (repoHtmlUrl: String, actionsUrl: String, commitSha: String) -> Unit = { _, _, _ -> },
+        onRunDiscovered: (Long) -> Unit = {},
+        onJobsUpdate: (List<ActionsJobInfo>) -> Unit = {}
     ): BuildOutcome = withContext(Dispatchers.IO) {
         val githubToken = sanitizeToken(credentials.token)
         val githubOwner = credentials.username.trim()
@@ -189,15 +290,18 @@ class GitHubEngine(
         )
 
         // Stage 4: Track Live Build & Download APK
-        onPhaseUpdate(BuildPhase.COMPILING_APK, "Queued")
         val actionsUrl = "$repoHtmlUrl/actions"
+        onCommitReady(repoHtmlUrl, actionsUrl, commitSha)
+        onPhaseUpdate(BuildPhase.COMPILING_APK, "Queued")
         val apkDownloadUrl = pollActionsAndResolveApk(
             githubToken = githubToken,
             githubOwner = githubOwner,
             newRepoName = newRepoName,
             targetCommitSha = commitSha,
             actionsUrl = actionsUrl,
-            onStatus = { status -> onPhaseUpdate(BuildPhase.COMPILING_APK, status) }
+            onStatus = { status -> onPhaseUpdate(BuildPhase.COMPILING_APK, status) },
+            onRunDiscovered = onRunDiscovered,
+            onJobsUpdate = onJobsUpdate
         )
 
         BuildOutcome(
@@ -359,6 +463,46 @@ class GitHubEngine(
             }
         }
 
+        // Upload generated adaptive launcher foreground PNG inside the same single commit
+        val iconPngBytes = runCatching {
+            LauncherIconGenerator.generateForegroundPng(
+                iconType = config.iconType,
+                monogram = config.iconMonogram,
+                symbol = config.iconSymbol,
+                foregroundHex = config.iconForegroundHex
+            )
+        }.getOrNull()
+        if (iconPngBytes != null && iconPngBytes.isNotEmpty()) {
+            onProgress("Generating launcher icon")
+            val iconBlobSha = createBinaryBlob(githubToken, githubOwner, newRepoName, iconPngBytes)
+            if (iconBlobSha != null) {
+                val targetIconPath = "app/src/main/res/drawable-nodpi/ic_launcher_foreground.png"
+                // Delete conflicting foreground drawable resources so Android resource merger stays clean
+                blobs.forEach { (path, _) ->
+                    val isConflicting = path != targetIconPath && (
+                        path == "app/src/main/res/drawable/ic_launcher_foreground.xml" ||
+                            path == "app/src/main/res/drawable/ic_launcher_foreground.png" ||
+                            path == "app/src/main/res/drawable/ic_launcher_foreground.webp" ||
+                            path == "app/src/main/res/drawable-v24/ic_launcher_foreground.xml"
+                        )
+                    if (isConflicting) {
+                        treeEntries.put(JSONObject().apply {
+                            put("path", path)
+                            put("mode", "100644")
+                            put("type", "blob")
+                            put("sha", JSONObject.NULL)
+                        })
+                    }
+                }
+                treeEntries.put(JSONObject().apply {
+                    put("path", targetIconPath)
+                    put("mode", "100644")
+                    put("type", "blob")
+                    put("sha", iconBlobSha)
+                })
+            }
+        }
+
         if (treeEntries.length() == 0) {
             return parentCommitSha
         }
@@ -437,8 +581,11 @@ class GitHubEngine(
         val req = authorizedRequest(githubToken, "$API_BASE/repos/$owner/$repo").get().build()
         client.newCall(req).execute().use { response ->
             if (response.isSuccessful) {
-                val json = JSONObject(response.body?.string().orEmpty())
-                return json.optString("default_branch", "main").ifBlank { "main" }
+                val body = response.body?.string().orEmpty()
+                if (body.isNotBlank()) {
+                    val json = JSONObject(body)
+                    return json.optString("default_branch", "main").ifBlank { "main" }
+                }
             }
         }
         return "main"
@@ -560,22 +707,96 @@ class GitHubEngine(
         }
     }
 
+    private fun createBinaryBlob(
+        githubToken: String,
+        owner: String,
+        repo: String,
+        bytes: ByteArray
+    ): String? {
+        val payload = JSONObject().apply {
+            put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            put("encoding", "base64")
+        }
+        val req = authorizedRequest(githubToken, "$API_BASE/repos/$owner/$repo/git/blobs")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        return client.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful || body.isBlank()) return@use null
+            runCatching { JSONObject(body).optString("sha").ifBlank { null } }.getOrNull()
+        }
+    }
+
+    private fun fetchRunJobs(
+        githubToken: String,
+        owner: String,
+        repo: String,
+        runId: Long
+    ): List<ActionsJobInfo> {
+        val req = authorizedRequest(
+            githubToken,
+            "$API_BASE/repos/$owner/$repo/actions/runs/$runId/jobs?per_page=20"
+        ).get().build()
+        return runCatching {
+            client.newCall(req).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful || body.isBlank()) return@use emptyList()
+                val jobsArr = JSONObject(body).optJSONArray("jobs") ?: return@use emptyList()
+                buildList {
+                    for (i in 0 until jobsArr.length()) {
+                        val job = jobsArr.getJSONObject(i)
+                        val stepsArr = job.optJSONArray("steps") ?: JSONArray()
+                        val steps = buildList {
+                            for (s in 0 until stepsArr.length()) {
+                                val step = stepsArr.getJSONObject(s)
+                                add(
+                                    ActionsJobStep(
+                                        name = step.optString("name", "Step ${s + 1}"),
+                                        status = step.optString("status", "queued"),
+                                        conclusion = step.optString("conclusion")
+                                    )
+                                )
+                            }
+                        }
+                        add(
+                            ActionsJobInfo(
+                                jobId = job.optLong("id", 0L),
+                                name = job.optString("name", "Build"),
+                                status = job.optString("status", "queued"),
+                                conclusion = job.optString("conclusion"),
+                                steps = steps
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     private suspend fun pollActionsAndResolveApk(
         githubToken: String,
         githubOwner: String,
         newRepoName: String,
         targetCommitSha: String,
         actionsUrl: String,
-        onStatus: (String) -> Unit
+        knownRunId: Long? = null,
+        onStatus: (String) -> Unit,
+        onRunDiscovered: (Long) -> Unit,
+        onJobsUpdate: (List<ActionsJobInfo>) -> Unit
     ): String {
         var latestRunUrl = actionsUrl
+        var discoveredRunId = knownRunId
         // Poll every 8 seconds up to ~8 minutes (60 attempts)
         for (attempt in 0 until 60) {
-            delay(8000)
-            val req = authorizedRequest(
-                githubToken,
+            if (attempt > 0 || knownRunId == null) {
+                delay(8000)
+            }
+            val runEndpoint = if (discoveredRunId != null && discoveredRunId > 0L) {
+                "$API_BASE/repos/$githubOwner/$newRepoName/actions/runs/$discoveredRunId"
+            } else {
                 "$API_BASE/repos/$githubOwner/$newRepoName/actions/runs?per_page=10"
-            ).get().build()
+            }
+            val req = authorizedRequest(githubToken, runEndpoint).get().build()
 
             client.newCall(req).execute().use { response ->
                 val body = response.body?.string().orEmpty()
@@ -587,38 +808,54 @@ class GitHubEngine(
                         rawResponse = body.ifBlank { response.message }
                     )
                 }
-                val runs = JSONObject(body).optJSONArray("workflow_runs")
-                if (runs != null && runs.length() > 0) {
-                    val matchedRun = findTargetRun(runs, targetCommitSha, allowFallback = attempt >= 2)
-                    if (matchedRun != null) {
-                        val status = matchedRun.optString("status")
-                        val conclusion = matchedRun.optString("conclusion")
-                        latestRunUrl = matchedRun.optString("html_url", actionsUrl).ifBlank { actionsUrl }
+                val json = JSONObject(body)
+                val matchedRun = if (discoveredRunId != null && discoveredRunId > 0L) {
+                    json
+                } else {
+                    val runs = json.optJSONArray("workflow_runs")
+                    if (runs != null && runs.length() > 0) {
+                        findTargetRun(runs, targetCommitSha, allowFallback = attempt >= 2)
+                    } else null
+                }
 
-                        when (status) {
-                            "queued", "waiting", "pending" -> onStatus("Queued")
-                            "in_progress" -> onStatus("In Progress")
-                            "completed" -> {
-                                if (conclusion == "success") {
-                                    onStatus("Completed")
-                                    return resolveLatestReleaseApkUrl(
-                                        githubToken = githubToken,
-                                        owner = githubOwner,
-                                        repo = newRepoName
-                                    ) ?: latestRunUrl
-                                } else {
-                                    throw GitHubApiException(
-                                        stage = BuildPhase.COMPILING_APK,
-                                        shortMessage = "Workflow failed ($conclusion).",
-                                        httpStatusCode = 200,
-                                        rawResponse = matchedRun.toString(2)
-                                    )
-                                }
-                            }
-                            else -> onStatus(status.replace('_', ' ').replaceFirstChar { it.uppercase() })
+                if (matchedRun != null) {
+                    val runId = matchedRun.optLong("id", 0L)
+                    if (runId > 0L && discoveredRunId != runId) {
+                        discoveredRunId = runId
+                        onRunDiscovered(runId)
+                    }
+                    if (runId > 0L) {
+                        val jobs = fetchRunJobs(githubToken, githubOwner, newRepoName, runId)
+                        if (jobs.isNotEmpty()) {
+                            onJobsUpdate(jobs)
                         }
-                    } else {
-                        onStatus("Queued")
+                    }
+
+                    val status = matchedRun.optString("status")
+                    val conclusion = matchedRun.optString("conclusion")
+                    latestRunUrl = matchedRun.optString("html_url", actionsUrl).ifBlank { actionsUrl }
+
+                    when (status) {
+                        "queued", "waiting", "pending" -> onStatus("Queued")
+                        "in_progress" -> onStatus("In Progress")
+                        "completed" -> {
+                            if (conclusion == "success") {
+                                onStatus("Completed")
+                                return resolveLatestReleaseApkUrl(
+                                    githubToken = githubToken,
+                                    owner = githubOwner,
+                                    repo = newRepoName
+                                ) ?: latestRunUrl
+                            } else {
+                                throw GitHubApiException(
+                                    stage = BuildPhase.COMPILING_APK,
+                                    shortMessage = "Workflow failed ($conclusion).",
+                                    httpStatusCode = 200,
+                                    rawResponse = matchedRun.toString(2)
+                                )
+                            }
+                        }
+                        else -> onStatus(status.replace('_', ' ').replaceFirstChar { it.uppercase() })
                     }
                 } else {
                     onStatus("Queued")
@@ -652,7 +889,9 @@ class GitHubEngine(
             .build()
         return client.newCall(req).execute().use { response ->
             if (!response.isSuccessful) return@use null
-            val json = JSONObject(response.body?.string().orEmpty())
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) return@use null
+            val json = JSONObject(body)
             val assets = json.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -678,7 +917,9 @@ class GitHubEngine(
         val accentHex = cleanHex6(config.accentColorHex, "0EA5E9")
         val iconBgHex = cleanHex6(config.iconBgColorHex, "EEF2FF")
         val navName = config.navigationStyle.name
-        val updateDialogTitle = "Update $appName"
+        val updateDialogTitle = config.updateDialogTitle.trim().ifBlank { "Update Available" }
+        val versionName = config.versionName.trim().ifBlank { "1.0.0" }
+        val appUrl = config.appUrl.trim()
 
         return source
             .replace("{{APP_NAME}}", appName)
@@ -692,6 +933,9 @@ class GitHubEngine(
             .replace("{{ENABLE_OFFLINE_BANNER}}", config.enableOfflineBanner.toString())
             .replace("{{NAV_STYLE}}", navName)
             .replace("{{UPDATE_DIALOG_TITLE}}", updateDialogTitle)
+            .replace("{{VERSION_NAME}}", versionName)
+            .replace("{{APP_URL}}", appUrl)
+            .replace("{{ENABLE_WEBVIEW}}", config.enableWebView.toString())
             .replace("{{REPO_NAME}}", config.repoName.trim())
             .replace("{{GITHUB_REPO}}", "$githubOwner/${config.repoName.trim()}")
             .replace("com.template.app", pkg)

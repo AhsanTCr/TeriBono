@@ -17,7 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -66,7 +68,10 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     val currentStep by viewModel.currentStep.collectAsStateWithLifecycle()
     val isShowingBuildProgress by viewModel.isShowingBuildProgress.collectAsStateWithLifecycle()
     val buildProgress by viewModel.buildProgress.collectAsStateWithLifecycle()
+    val pendingBuild by viewModel.pendingBuild.collectAsStateWithLifecycle()
+    val jobLogState by viewModel.jobLogState.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val repoAvailabilityState by viewModel.repoAvailabilityState.collectAsStateWithLifecycle()
     val keystoreGenState by viewModel.keystoreGenState.collectAsStateWithLifecycle()
     val deleteRepoState by viewModel.deleteRepoState.collectAsStateWithLifecycle()
     val savedProjects by viewModel.savedProjects.collectAsStateWithLifecycle()
@@ -88,6 +93,8 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
             onCloneConfig = viewModel::cloneProject,
             onDeleteProject = viewModel::deleteProject,
             onDeleteGitHubRepo = viewModel::deleteSavedProjectRepo,
+            onExportJson = viewModel::exportHistoryJson,
+            onImportJson = viewModel::importHistoryJson,
             onResetDeleteState = viewModel::resetDeleteRepoState,
             onDismiss = {
                 viewModel.resetDeleteRepoState()
@@ -280,14 +287,67 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                 if (isShowingBuildProgress) {
                     BuildProgressScreen(
                         state = buildProgress,
+                        jobLogState = jobLogState,
                         deleteRepoState = deleteRepoState,
                         onRetry = viewModel::startBuild,
+                        onLoadJobLog = viewModel::loadJobLog,
+                        onClearJobLog = viewModel::clearJobLog,
                         onDeleteRepo = viewModel::deleteCurrentBuildRepo,
                         onResetDeleteState = viewModel::resetDeleteRepoState,
                         onBack = viewModel::closeBuildProgress,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
+                    pendingBuild?.let { pending ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SurfaceIndigoTint,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("resume_build_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Build active: ${pending.repoName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = viewModel::resumePendingBuild,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("resume_build_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Resume")
+                                }
+                                IconButton(
+                                    onClick = viewModel::dismissPendingBuild,
+                                    modifier = Modifier.testTag("dismiss_resume_banner_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Dismiss",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     WizardStepBar(
                         currentStep = currentStep,
                         canAdvanceFromStep1 = credentials.hasRequiredFields,
@@ -312,9 +372,11 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                             )
                             WizardStep.IDENTITY -> Step2IdentityScreen(
                                 config = config,
+                                repoAvailabilityState = repoAvailabilityState,
                                 onAppNameChange = viewModel::updateAppName,
                                 onPackageNameChange = viewModel::updatePackageName,
                                 onRepoNameChange = viewModel::updateRepoName,
+                                onCheckRepoAvailability = viewModel::checkRepoAvailability,
                                 onPrivateRepoChange = viewModel::updatePrivateRepo,
                                 onInfoClick = viewModel::showInfo
                             )
@@ -323,10 +385,19 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                                 onPrimaryColorChange = viewModel::updatePrimaryColor,
                                 onAccentColorChange = viewModel::updateAccentColor,
                                 onIconBgColorChange = viewModel::updateIconBgColor,
-                                onNavigationStyleChange = viewModel::updateNavigationStyle
+                                onIconTypeChange = viewModel::updateIconType,
+                                onIconMonogramChange = viewModel::updateIconMonogram,
+                                onIconSymbolChange = viewModel::updateIconSymbol,
+                                onIconForegroundChange = viewModel::updateIconForeground,
+                                onNavigationStyleChange = viewModel::updateNavigationStyle,
+                                onInfoClick = viewModel::showInfo
                             )
                             WizardStep.MODULES_BUILD -> Step4ModulesBuildScreen(
                                 config = config,
+                                onVersionNameChange = viewModel::updateVersionName,
+                                onUpdateDialogTitleChange = viewModel::updateUpdateDialogTitle,
+                                onEnableWebViewChange = viewModel::updateEnableWebView,
+                                onAppUrlChange = viewModel::updateAppUrl,
                                 onAutoUpdaterChange = viewModel::updateAutoUpdater,
                                 onForceUpdateChange = viewModel::updateForceUpdate,
                                 onOfflineBannerChange = viewModel::updateOfflineBanner,

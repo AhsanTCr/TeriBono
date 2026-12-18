@@ -1,5 +1,8 @@
 package com.teribono.ahsantcr.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +18,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.*
@@ -47,11 +52,73 @@ fun ProjectHistorySheet(
     onCloneConfig: (SavedProjectRecord) -> Unit,
     onDeleteProject: (String) -> Unit,
     onDeleteGitHubRepo: (SavedProjectRecord) -> Unit,
+    onExportJson: () -> String,
+    onImportJson: (String) -> Result<Int>,
     onResetDeleteState: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var pendingDeleteProject by remember { mutableStateOf<SavedProjectRecord?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var backupMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Import Configs",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = importText,
+                    onValueChange = { importText = it },
+                    placeholder = { Text("Paste exported JSON...") },
+                    minLines = 4,
+                    maxLines = 8,
+                    shape = RoundedCornerShape(14.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("import_config_json_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val result = onImportJson(importText)
+                        result.onSuccess { count ->
+                            backupMessage = true to "Imported $count config(s)"
+                            importText = ""
+                            showImportDialog = false
+                        }.onFailure { err ->
+                            backupMessage = false to (err.message ?: "Invalid JSON")
+                            showImportDialog = false
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_import_config_button")
+                ) {
+                    Text("Import")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showImportDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     pendingDeleteProject?.let { target ->
         AlertDialog(
@@ -134,21 +201,97 @@ fun ProjectHistorySheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Saved Projects",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = SurfaceSoftTint
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "${projects.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        text = "Saved Projects",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SurfaceSoftTint
+                    ) {
+                        Text(
+                            text = "${projects.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showImportDialog = true },
+                        modifier = Modifier.testTag("import_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileDownload,
+                            contentDescription = "Import JSON",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val json = onExportJson()
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("TeriBono Configs", json))
+                            backupMessage = true to "Exported ${projects.size} config(s) to clipboard"
+                        },
+                        enabled = projects.isNotEmpty(),
+                        modifier = Modifier.testTag("export_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileUpload,
+                            contentDescription = "Export JSON",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            backupMessage?.let { (isSuccess, msg) ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSuccess) SurfaceMintTint else SurfaceRoseTint,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSuccess) ForgeEmerald.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (isSuccess) ForgeEmerald else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSuccess) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { backupMessage = null }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
 

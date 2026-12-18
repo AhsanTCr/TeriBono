@@ -3,10 +3,12 @@ package com.teribono.ahsantcr.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.teribono.ahsantcr.data.ActiveBuildRepository
 import com.teribono.ahsantcr.data.ProjectHistoryRepository
 import com.teribono.ahsantcr.data.SecurePrefsRepository
 import com.teribono.ahsantcr.github.GitHubApiException
 import com.teribono.ahsantcr.github.GitHubEngine
+import com.teribono.ahsantcr.model.ActiveBuildSnapshot
 import com.teribono.ahsantcr.model.AppProjectConfig
 import com.teribono.ahsantcr.model.BuildErrorInfo
 import com.teribono.ahsantcr.model.BuildPhase
@@ -16,14 +18,19 @@ import com.teribono.ahsantcr.model.BuildStepStatus
 import com.teribono.ahsantcr.model.ConnectionCheckState
 import com.teribono.ahsantcr.model.DeleteRepoState
 import com.teribono.ahsantcr.model.GitHubCredentials
+import com.teribono.ahsantcr.model.IconSymbol
+import com.teribono.ahsantcr.model.IconType
 import com.teribono.ahsantcr.model.InfoTopic
+import com.teribono.ahsantcr.model.JobLogState
 import com.teribono.ahsantcr.model.KeystoreGenState
 import com.teribono.ahsantcr.model.NavigationStyle
+import com.teribono.ahsantcr.model.RepoAvailabilityState
 import com.teribono.ahsantcr.model.SavedProjectRecord
 import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.updater.UpdateInfo
 import com.teribono.ahsantcr.utils.KeystoreGenerator
+import com.teribono.ahsantcr.utils.LauncherIconGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +44,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     private val prefsRepository = SecurePrefsRepository(application)
     private val historyRepository = ProjectHistoryRepository(application)
+    private val activeBuildRepository = ActiveBuildRepository(application)
     private val gitHubEngine = GitHubEngine()
 
     private val _credentials = MutableStateFlow(prefsRepository.loadCredentials())
@@ -54,8 +62,17 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     private val _buildProgress = MutableStateFlow(BuildProgressState())
     val buildProgress: StateFlow<BuildProgressState> = _buildProgress.asStateFlow()
 
+    private val _pendingBuild = MutableStateFlow(activeBuildRepository.load())
+    val pendingBuild: StateFlow<ActiveBuildSnapshot?> = _pendingBuild.asStateFlow()
+
+    private val _jobLogState = MutableStateFlow<JobLogState>(JobLogState.Idle)
+    val jobLogState: StateFlow<JobLogState> = _jobLogState.asStateFlow()
+
     private val _connectionState = MutableStateFlow<ConnectionCheckState>(ConnectionCheckState.Idle)
     val connectionState: StateFlow<ConnectionCheckState> = _connectionState.asStateFlow()
+
+    private val _repoAvailabilityState = MutableStateFlow<RepoAvailabilityState>(RepoAvailabilityState.Idle)
+    val repoAvailabilityState: StateFlow<RepoAvailabilityState> = _repoAvailabilityState.asStateFlow()
 
     private val _keystoreGenState = MutableStateFlow<KeystoreGenState>(KeystoreGenState.Idle)
     val keystoreGenState: StateFlow<KeystoreGenState> = _keystoreGenState.asStateFlow()
@@ -74,6 +91,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     private var packageManuallyEdited = false
     private var repoManuallyEdited = false
+    private var monogramManuallyEdited = false
 
     init {
         viewModelScope.launch {
@@ -159,12 +177,17 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     fun updateAppName(name: String) {
         val cleanPkgSuffix = sanitizePackageSegment(name)
         val cleanRepoSlug = sanitizeRepoSegment(name)
+        val derivedMonogram = LauncherIconGenerator.deriveMonogram(name)
         _config.update { current ->
             current.copy(
                 appName = name,
                 packageName = if (packageManuallyEdited) current.packageName else "com.app.$cleanPkgSuffix",
-                repoName = if (repoManuallyEdited) current.repoName else "$cleanRepoSlug-android"
+                repoName = if (repoManuallyEdited) current.repoName else "$cleanRepoSlug-android",
+                iconMonogram = if (monogramManuallyEdited) current.iconMonogram else derivedMonogram
             )
+        }
+        if (!repoManuallyEdited) {
+            _repoAvailabilityState.value = RepoAvailabilityState.Idle
         }
     }
 
@@ -175,7 +198,21 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     fun updateRepoName(repo: String) {
         repoManuallyEdited = true
+        _repoAvailabilityState.value = RepoAvailabilityState.Idle
         _config.update { it.copy(repoName = repo.replace(" ", "-")) }
+    }
+
+    fun checkRepoAvailability() {
+        val creds = _credentials.value
+        val repoName = _config.value.repoName.trim()
+        _repoAvailabilityState.value = RepoAvailabilityState.Checking
+        viewModelScope.launch {
+            _repoAvailabilityState.value = gitHubEngine.checkRepoAvailability(
+                token = creds.token,
+                owner = creds.username,
+                repoName = repoName
+            )
+        }
     }
 
     fun updatePrivateRepo(isPrivate: Boolean) {
@@ -194,8 +231,42 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _config.update { it.copy(iconBgColorHex = hex) }
     }
 
+    fun updateIconType(type: IconType) {
+        _config.update { it.copy(iconType = type) }
+    }
+
+    fun updateIconMonogram(monogram: String) {
+        monogramManuallyEdited = true
+        val cleaned = monogram.uppercase().filter { it.isLetterOrDigit() }.take(2)
+        _config.update { it.copy(iconMonogram = cleaned) }
+    }
+
+    fun updateIconSymbol(symbol: IconSymbol) {
+        _config.update { it.copy(iconSymbol = symbol) }
+    }
+
+    fun updateIconForeground(hex: String) {
+        _config.update { it.copy(iconForegroundHex = hex) }
+    }
+
     fun updateNavigationStyle(style: NavigationStyle) {
         _config.update { it.copy(navigationStyle = style) }
+    }
+
+    fun updateVersionName(version: String) {
+        _config.update { it.copy(versionName = version.replace(" ", "").take(20)) }
+    }
+
+    fun updateUpdateDialogTitle(title: String) {
+        _config.update { it.copy(updateDialogTitle = title.take(48)) }
+    }
+
+    fun updateEnableWebView(enabled: Boolean) {
+        _config.update { it.copy(enableWebView = enabled) }
+    }
+
+    fun updateAppUrl(url: String) {
+        _config.update { it.copy(appUrl = url.trim()) }
     }
 
     fun updateAutoUpdater(enabled: Boolean) {
@@ -234,11 +305,14 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     fun closeBuildProgress() {
         _isShowingBuildProgress.value = false
         _deleteRepoState.value = DeleteRepoState.Idle
+        _jobLogState.value = JobLogState.Idle
     }
 
     fun cloneProject(record: SavedProjectRecord) {
         packageManuallyEdited = true
         repoManuallyEdited = true
+        monogramManuallyEdited = true
+        _repoAvailabilityState.value = RepoAvailabilityState.Idle
         _config.value = AppProjectConfig(
             appName = record.appName,
             packageName = record.packageName,
@@ -247,7 +321,15 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             primaryColorHex = record.primaryColorHex,
             accentColorHex = record.accentColorHex,
             iconBgColorHex = record.iconBgColorHex,
+            iconType = record.iconType,
+            iconMonogram = record.iconMonogram,
+            iconSymbol = record.iconSymbol,
+            iconForegroundHex = record.iconForegroundHex,
             navigationStyle = record.navStyle,
+            versionName = record.versionName,
+            updateDialogTitle = record.updateDialogTitle,
+            enableWebView = record.enableWebView,
+            appUrl = record.appUrl,
             enableAutoUpdater = record.enableUpdater,
             enableForceUpdate = record.enableForceUpdate,
             enableOfflineBanner = record.enableOfflineBanner
@@ -256,8 +338,124 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _currentStep.value = WizardStep.IDENTITY
     }
 
+    fun exportHistoryJson(): String = historyRepository.exportAllJson()
+
+    fun importHistoryJson(raw: String): Result<Int> {
+        val result = historyRepository.importJson(raw)
+        result.onSuccess {
+            _savedProjects.value = historyRepository.loadProjects()
+        }
+        return result
+    }
+
     fun deleteProject(id: String) {
         _savedProjects.value = historyRepository.deleteProject(id)
+    }
+
+    fun dismissPendingBuild() {
+        activeBuildRepository.clear()
+        _pendingBuild.value = null
+    }
+
+    fun clearJobLog() {
+        _jobLogState.value = JobLogState.Idle
+    }
+
+    fun loadJobLog(jobId: Long, jobName: String) {
+        val repoUrl = _buildProgress.value.repoHtmlUrl.orEmpty()
+        val (owner, repo) = GitHubEngine.parseOwnerAndRepo(
+            repoUrl = repoUrl,
+            fallbackOwner = _credentials.value.username,
+            fallbackRepo = _config.value.repoName
+        )
+        _jobLogState.value = JobLogState.Loading(jobName)
+        viewModelScope.launch {
+            val result = gitHubEngine.fetchJobLogTail(
+                token = _credentials.value.token,
+                owner = owner,
+                repoName = repo,
+                jobId = jobId
+            )
+            _jobLogState.value = result.fold(
+                onSuccess = { text -> JobLogState.Loaded(jobName, text) },
+                onFailure = { err -> JobLogState.Error(jobName, err.message ?: "Logs unavailable") }
+            )
+        }
+    }
+
+    fun resumePendingBuild() {
+        val snapshot = _pendingBuild.value ?: return
+        val token = _credentials.value.token
+
+        _deleteRepoState.value = DeleteRepoState.Idle
+        _jobLogState.value = JobLogState.Idle
+        _isShowingBuildProgress.value = true
+        _buildProgress.value = BuildProgressState(
+            isBuilding = true,
+            activeRunId = snapshot.runId,
+            repoHtmlUrl = snapshot.repoHtmlUrl,
+            actionsUrl = snapshot.actionsUrl,
+            steps = BuildPhase.entries.map { phase ->
+                BuildStepItem(
+                    phase = phase,
+                    status = if (phase == BuildPhase.COMPILING_APK) BuildStepStatus.RUNNING else BuildStepStatus.DONE,
+                    detail = if (phase == BuildPhase.COMPILING_APK) "Resuming..." else ""
+                )
+            }
+        )
+
+        viewModelScope.launch {
+            val result = runCatching {
+                gitHubEngine.resumePolling(
+                    token = token,
+                    owner = snapshot.owner,
+                    repoName = snapshot.repoName,
+                    repoHtmlUrl = snapshot.repoHtmlUrl,
+                    actionsUrl = snapshot.actionsUrl,
+                    targetCommitSha = snapshot.targetCommitSha,
+                    knownRunId = snapshot.runId,
+                    onStatus = { detail ->
+                        _buildProgress.update { state ->
+                            state.copy(
+                                steps = state.steps.map { item ->
+                                    if (item.phase == BuildPhase.COMPILING_APK) {
+                                        item.copy(status = BuildStepStatus.RUNNING, detail = detail)
+                                    } else item
+                                }
+                            )
+                        }
+                    },
+                    onRunDiscovered = { runId ->
+                        val updated = snapshot.copy(runId = runId)
+                        activeBuildRepository.save(updated)
+                        _pendingBuild.value = updated
+                        _buildProgress.update { it.copy(activeRunId = runId) }
+                    },
+                    onJobsUpdate = { jobs ->
+                        _buildProgress.update { it.copy(jobs = jobs) }
+                    }
+                )
+            }
+
+            result.onSuccess { outcome ->
+                activeBuildRepository.clear()
+                _pendingBuild.value = null
+                _buildProgress.update { state ->
+                    state.copy(
+                        isBuilding = false,
+                        steps = state.steps.map { it.copy(status = BuildStepStatus.DONE) },
+                        repoHtmlUrl = outcome.repoHtmlUrl,
+                        actionsUrl = outcome.actionsUrl,
+                        apkDownloadUrl = outcome.apkDownloadUrl,
+                        errorInfo = null
+                    )
+                }
+            }.onFailure { err ->
+                activeBuildRepository.clear()
+                _pendingBuild.value = null
+                handleBuildFailure(err, BuildPhase.COMPILING_APK)
+            }
+        }
     }
 
     fun resetDeleteRepoState() {
@@ -345,6 +543,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         val expectedRepoUrl = if (owner.isNotBlank() && repo.isNotBlank()) "https://github.com/$owner/$repo" else null
 
         _deleteRepoState.value = DeleteRepoState.Idle
+        _jobLogState.value = JobLogState.Idle
         _isShowingBuildProgress.value = true
         _buildProgress.value = BuildProgressState(
             isBuilding = true,
@@ -359,30 +558,60 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             var currentActivePhase = BuildPhase.CREATING_REPO
+            var latestSnapshot: ActiveBuildSnapshot? = null
 
             val result = runCatching {
                 gitHubEngine.runBuildPipeline(
                     credentials = creds,
-                    config = cfg
-                ) { phase, detail ->
-                    currentActivePhase = phase
-                    _buildProgress.update { state ->
-                        val updatedSteps = state.steps.map { item ->
-                            when {
-                                item.phase.stepNumber < phase.stepNumber ->
-                                    item.copy(status = BuildStepStatus.DONE)
-                                item.phase == phase ->
-                                    item.copy(status = BuildStepStatus.RUNNING, detail = detail)
-                                else ->
-                                    item.copy(status = BuildStepStatus.PENDING)
+                    config = cfg,
+                    onPhaseUpdate = { phase, detail ->
+                        currentActivePhase = phase
+                        _buildProgress.update { state ->
+                            val updatedSteps = state.steps.map { item ->
+                                when {
+                                    item.phase.stepNumber < phase.stepNumber ->
+                                        item.copy(status = BuildStepStatus.DONE)
+                                    item.phase == phase ->
+                                        item.copy(status = BuildStepStatus.RUNNING, detail = detail)
+                                    else ->
+                                        item.copy(status = BuildStepStatus.PENDING)
+                                }
                             }
+                            state.copy(steps = updatedSteps)
                         }
-                        state.copy(steps = updatedSteps)
+                    },
+                    onCommitReady = { repoHtmlUrl, actionsUrl, commitSha ->
+                        val snap = ActiveBuildSnapshot(
+                            owner = owner,
+                            repoName = repo,
+                            repoHtmlUrl = repoHtmlUrl,
+                            actionsUrl = actionsUrl,
+                            targetCommitSha = commitSha
+                        )
+                        latestSnapshot = snap
+                        activeBuildRepository.save(snap)
+                        _pendingBuild.value = snap
+                        _buildProgress.update {
+                            it.copy(repoHtmlUrl = repoHtmlUrl, actionsUrl = actionsUrl)
+                        }
+                    },
+                    onRunDiscovered = { runId ->
+                        latestSnapshot = latestSnapshot?.copy(runId = runId)
+                        latestSnapshot?.let { snap ->
+                            activeBuildRepository.save(snap)
+                            _pendingBuild.value = snap
+                        }
+                        _buildProgress.update { it.copy(activeRunId = runId) }
+                    },
+                    onJobsUpdate = { jobs ->
+                        _buildProgress.update { it.copy(jobs = jobs) }
                     }
-                }
+                )
             }
 
             result.onSuccess { outcome ->
+                activeBuildRepository.clear()
+                _pendingBuild.value = null
                 _savedProjects.value = historyRepository.saveProject(
                     SavedProjectRecord(
                         id = UUID.randomUUID().toString(),
@@ -392,7 +621,15 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                         primaryColorHex = cfg.primaryColorHex,
                         accentColorHex = cfg.accentColorHex,
                         iconBgColorHex = cfg.iconBgColorHex,
+                        iconType = cfg.iconType,
+                        iconMonogram = cfg.iconMonogram,
+                        iconSymbol = cfg.iconSymbol,
+                        iconForegroundHex = cfg.iconForegroundHex,
                         navStyle = cfg.navigationStyle,
+                        versionName = cfg.versionName.trim().ifBlank { "1.0.0" },
+                        updateDialogTitle = cfg.updateDialogTitle.trim().ifBlank { "Update Available" },
+                        enableWebView = cfg.enableWebView,
+                        appUrl = cfg.appUrl.trim(),
                         enableUpdater = cfg.enableAutoUpdater,
                         enableForceUpdate = cfg.enableForceUpdate,
                         enableOfflineBanner = cfg.enableOfflineBanner,
@@ -414,34 +651,40 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             }.onFailure { err ->
-                val errorInfo = if (err is GitHubApiException) {
-                    err.toBuildErrorInfo()
-                } else {
-                    BuildErrorInfo(
-                        stageTitle = currentActivePhase.title,
-                        shortMessage = err.message ?: "Build failed",
-                        httpStatusCode = null,
-                        rawResponse = err.stackTraceToString().take(1500)
-                    )
-                }
-                val failedStage = if (err is GitHubApiException) err.stage else currentActivePhase
-
-                _buildProgress.update { state ->
-                    state.copy(
-                        isBuilding = false,
-                        steps = state.steps.map { item ->
-                            when {
-                                item.phase == failedStage ->
-                                    item.copy(status = BuildStepStatus.FAILED, detail = errorInfo.shortMessage)
-                                item.phase.stepNumber < failedStage.stepNumber ->
-                                    item.copy(status = BuildStepStatus.DONE)
-                                else -> item
-                            }
-                        },
-                        errorInfo = errorInfo
-                    )
-                }
+                activeBuildRepository.clear()
+                _pendingBuild.value = null
+                handleBuildFailure(err, currentActivePhase)
             }
+        }
+    }
+
+    private fun handleBuildFailure(err: Throwable, fallbackPhase: BuildPhase) {
+        val errorInfo = if (err is GitHubApiException) {
+            err.toBuildErrorInfo()
+        } else {
+            BuildErrorInfo(
+                stageTitle = fallbackPhase.title,
+                shortMessage = err.message ?: "Build failed",
+                httpStatusCode = null,
+                rawResponse = err.stackTraceToString().take(1500)
+            )
+        }
+        val failedStage = if (err is GitHubApiException) err.stage else fallbackPhase
+
+        _buildProgress.update { state ->
+            state.copy(
+                isBuilding = false,
+                steps = state.steps.map { item ->
+                    when {
+                        item.phase == failedStage ->
+                            item.copy(status = BuildStepStatus.FAILED, detail = errorInfo.shortMessage)
+                        item.phase.stepNumber < failedStage.stepNumber ->
+                            item.copy(status = BuildStepStatus.DONE)
+                        else -> item
+                    }
+                },
+                errorInfo = errorInfo
+            )
         }
     }
 

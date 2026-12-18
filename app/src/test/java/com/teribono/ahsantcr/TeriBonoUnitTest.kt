@@ -6,6 +6,7 @@ import com.teribono.ahsantcr.model.AppProjectConfig
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
+import com.teribono.ahsantcr.utils.LauncherIconGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,14 +58,17 @@ class TeriBonoUnitTest {
         assertTrue(result.contains("val force = false"))
         assertTrue(result.contains("val offline = true"))
         assertTrue(result.contains("val nav = \"BOTTOM_BAR\""))
-        assertTrue(result.contains("val updateTitle = \"Update PocketCalc\""))
+        assertTrue(result.contains("val updateTitle = \"Update Available\""))
         assertFalse(result.contains("{{"))
     }
 
     @Test
     fun defaultTemplateRepo_matchesSupinoRatcher() {
+        val defaults = GitHubCredentials()
         assertEquals("ahsantcr/SupinoRatcher", GitHubCredentials.DEFAULT_TEMPLATE_REPO)
         assertEquals("ahsantcr/TeriBono", BuildConfig.GITHUB_REPO)
+        assertEquals("app123456", defaults.storePassword)
+        assertEquals("releasekey", defaults.keyAlias)
     }
 
     @Test
@@ -105,5 +109,32 @@ class TeriBonoUnitTest {
             "ahsantcr" to "my-repo",
             GitHubEngine.parseOwnerAndRepo("", "ahsantcr", "my-repo")
         )
+    }
+
+    @Test
+    fun gitHubEngine_replacesExtraAppConfigPlaceholders() {
+        val engine = GitHubEngine()
+        val config = AppProjectConfig(
+            appName = "QuickWeb",
+            packageName = "com.app.quickweb",
+            repoName = "quickweb-android",
+            versionName = "2.1.0",
+            updateDialogTitle = "New Release Ready",
+            enableWebView = true,
+            appUrl = "https://example.org"
+        )
+        val template = "{{VERSION_NAME}}|{{UPDATE_DIALOG_TITLE}}|{{ENABLE_WEBVIEW}}|{{APP_URL}}"
+        assertEquals(
+            "2.1.0|New Release Ready|true|https://example.org",
+            engine.applyPlaceholders(template, config, "ahsantcr")
+        )
+    }
+
+    @Test
+    fun launcherIconGenerator_derivesCleanMonogram() {
+        assertEquals("PN", LauncherIconGenerator.deriveMonogram("PulseNotes"))
+        assertEquals("MT", LauncherIconGenerator.deriveMonogram("my tracker"))
+        assertEquals("PO", LauncherIconGenerator.deriveMonogram("pocket"))
+        assertEquals("AP", LauncherIconGenerator.deriveMonogram("   "))
     }
 }

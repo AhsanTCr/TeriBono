@@ -16,12 +16,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.*
@@ -31,12 +37,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.teribono.ahsantcr.model.AppProjectConfig
+import com.teribono.ahsantcr.model.IconSymbol
+import com.teribono.ahsantcr.model.IconType
+import com.teribono.ahsantcr.model.InfoTopic
 import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.ui.components.FieldLabelWithInfo
 import com.teribono.ahsantcr.ui.components.ForgeCard
@@ -46,6 +56,7 @@ import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
 private val PrimarySwatches = listOf("#4F46E5", "#0EA5E9", "#10B981", "#F59E0B", "#E11D48", "#1E293B")
 private val AccentSwatches = listOf("#0EA5E9", "#6366F1", "#14B8A6", "#F97316", "#EC4899", "#8B5CF6")
 private val IconBgSwatches = listOf("#EEF2FF", "#E0F2FE", "#ECFDF5", "#FEF3C7", "#FFE4E6", "#F1F5F9")
+private val IconFgSwatches = listOf("#4F46E5", "#0EA5E9", "#10B981", "#E11D48", "#1A1C1E", "#FFFFFF")
 
 @Composable
 fun Step3ThemeStudioScreen(
@@ -53,7 +64,12 @@ fun Step3ThemeStudioScreen(
     onPrimaryColorChange: (String) -> Unit,
     onAccentColorChange: (String) -> Unit,
     onIconBgColorChange: (String) -> Unit,
+    onIconTypeChange: (IconType) -> Unit,
+    onIconMonogramChange: (String) -> Unit,
+    onIconSymbolChange: (IconSymbol) -> Unit,
+    onIconForegroundChange: (String) -> Unit,
     onNavigationStyleChange: (NavigationStyle) -> Unit,
+    onInfoClick: (InfoTopic) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val primaryColor by animateColorAsState(
@@ -68,6 +84,10 @@ fun Step3ThemeStudioScreen(
         targetValue = parseHexColor(config.iconBgColorHex, Color(0xFFEEF2FF)),
         label = "preview_icon_bg"
     )
+    val iconFgColor by animateColorAsState(
+        targetValue = parseHexColor(config.iconForegroundHex, primaryColor),
+        label = "preview_icon_fg"
+    )
 
     Column(
         modifier = modifier
@@ -80,8 +100,92 @@ fun Step3ThemeStudioScreen(
             primaryColor = primaryColor,
             accentColor = accentColor,
             iconBgColor = iconBgColor,
+            iconFgColor = iconFgColor,
+            iconType = config.iconType,
+            iconMonogram = config.iconMonogram.ifBlank { "AP" },
+            iconSymbol = config.iconSymbol,
             navigationStyle = config.navigationStyle
         )
+
+        ForgeCard {
+            FieldLabelWithInfo(
+                label = "Launcher Icon",
+                infoTopic = InfoTopic.ICON_STUDIO,
+                onInfoClick = onInfoClick
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IconType.entries.forEach { type ->
+                    FilterChip(
+                        selected = config.iconType == type,
+                        onClick = { onIconTypeChange(type) },
+                        label = { Text(type.label) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("icon_type_${type.name.lowercase()}"),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            }
+
+            if (config.iconType == IconType.MONOGRAM) {
+                ForgeTextField(
+                    value = config.iconMonogram,
+                    onValueChange = onIconMonogramChange,
+                    placeholder = "PN",
+                    testTag = "icon_monogram_input",
+                    isMonospace = true
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconSymbol.entries.take(4).forEach { symbol ->
+                        SymbolPickerButton(
+                            symbol = symbol,
+                            selected = config.iconSymbol == symbol,
+                            onClick = { onIconSymbolChange(symbol) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconSymbol.entries.drop(4).forEach { symbol ->
+                        SymbolPickerButton(
+                            symbol = symbol,
+                            selected = config.iconSymbol == symbol,
+                            onClick = { onIconSymbolChange(symbol) }
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            ColorPickerSection(
+                title = "Icon Color",
+                hexValue = config.iconForegroundHex,
+                swatches = IconFgSwatches,
+                testTagPrefix = "icon_fg_color",
+                onColorSelected = onIconForegroundChange
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            ColorPickerSection(
+                title = "Icon Background",
+                hexValue = config.iconBgColorHex,
+                swatches = IconBgSwatches,
+                testTagPrefix = "icon_bg_color",
+                onColorSelected = onIconBgColorChange
+            )
+        }
 
         ForgeCard {
             ColorPickerSection(
@@ -100,16 +204,6 @@ fun Step3ThemeStudioScreen(
                 swatches = AccentSwatches,
                 testTagPrefix = "accent_color",
                 onColorSelected = onAccentColorChange
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            ColorPickerSection(
-                title = "Icon Background",
-                hexValue = config.iconBgColorHex,
-                swatches = IconBgSwatches,
-                testTagPrefix = "icon_bg_color",
-                onColorSelected = onIconBgColorChange
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -138,11 +232,45 @@ fun Step3ThemeStudioScreen(
 }
 
 @Composable
+private fun SymbolPickerButton(
+    symbol: IconSymbol,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else SurfaceSoftTint,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("icon_symbol_${symbol.name.lowercase()}")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = symbol.toImageVector(),
+                contentDescription = symbol.label,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun LiveMiniPhonePreview(
     appName: String,
     primaryColor: Color,
     accentColor: Color,
     iconBgColor: Color,
+    iconFgColor: Color,
+    iconType: IconType,
+    iconMonogram: String,
+    iconSymbol: IconSymbol,
     navigationStyle: NavigationStyle
 ) {
     var previewTab by remember { mutableIntStateOf(0) }
@@ -221,17 +349,29 @@ private fun LiveMiniPhonePreview(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(iconBgColor),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Android,
-                                contentDescription = null,
-                                tint = primaryColor,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (iconType == IconType.MONOGRAM) {
+                                Text(
+                                    text = iconMonogram.take(2).uppercase(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = iconFgColor,
+                                    modifier = Modifier.testTag("preview_icon_monogram")
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = iconSymbol.toImageVector(),
+                                    contentDescription = iconSymbol.label,
+                                    tint = iconFgColor,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .testTag("preview_icon_symbol")
+                                )
+                            }
                         }
                         Text(
                             text = appName,
@@ -435,6 +575,17 @@ private fun ColorPickerSection(
             isMonospace = true
         )
     }
+}
+
+private fun IconSymbol.toImageVector(): ImageVector = when (this) {
+    IconSymbol.BOLT -> Icons.Default.Bolt
+    IconSymbol.STAR -> Icons.Default.Star
+    IconSymbol.HEART -> Icons.Default.Favorite
+    IconSymbol.WALLET -> Icons.Default.AccountBalanceWallet
+    IconSymbol.COMPASS -> Icons.Default.Explore
+    IconSymbol.NOTES -> Icons.Default.Description
+    IconSymbol.SHIELD -> Icons.Default.Shield
+    IconSymbol.CODE -> Icons.Default.Code
 }
 
 private fun parseHexColor(hex: String, fallback: Color): Color {

@@ -36,9 +36,15 @@ class SecurePrefsRepository(context: Context) {
                 ?.ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
                 ?: GitHubCredentials.DEFAULT_TEMPLATE_REPO,
             keystoreBase64 = prefs.getString(KEY_KEYSTORE_BASE64, "") ?: "",
-            storePassword = prefs.getString(KEY_STORE_PASSWORD, "") ?: "",
-            keyPassword = prefs.getString(KEY_KEY_PASSWORD, "") ?: "",
-            keyAlias = prefs.getString(KEY_KEY_ALIAS, "releasekey")?.ifBlank { "releasekey" } ?: "releasekey"
+            storePassword = prefs.getString(KEY_STORE_PASSWORD, GitHubCredentials.DEFAULT_STORE_PASSWORD)
+                ?.ifBlank { GitHubCredentials.DEFAULT_STORE_PASSWORD }
+                ?: GitHubCredentials.DEFAULT_STORE_PASSWORD,
+            keyPassword = prefs.getString(KEY_KEY_PASSWORD, GitHubCredentials.DEFAULT_STORE_PASSWORD)
+                ?.ifBlank { GitHubCredentials.DEFAULT_STORE_PASSWORD }
+                ?: GitHubCredentials.DEFAULT_STORE_PASSWORD,
+            keyAlias = prefs.getString(KEY_KEY_ALIAS, GitHubCredentials.DEFAULT_KEY_ALIAS)
+                ?.ifBlank { GitHubCredentials.DEFAULT_KEY_ALIAS }
+                ?: GitHubCredentials.DEFAULT_KEY_ALIAS
         )
     }
 

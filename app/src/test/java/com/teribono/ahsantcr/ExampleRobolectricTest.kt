@@ -1,9 +1,13 @@
 package com.teribono.ahsantcr
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.test.core.app.ApplicationProvider
 import android.util.Base64
+import com.teribono.ahsantcr.model.IconSymbol
+import com.teribono.ahsantcr.model.IconType
 import com.teribono.ahsantcr.utils.KeystoreGenerator
+import com.teribono.ahsantcr.utils.LauncherIconGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -52,5 +56,30 @@ class ExampleRobolectricTest {
 
         val validityYears = (cert.notAfter.time - cert.notBefore.time) / (1000L * 60 * 60 * 24 * 365)
         assertTrue("Expected ~25 years validity, got $validityYears", validityYears in 24..26)
+    }
+
+    @Test
+    fun `launcher icon generator produces valid 432x432 PNGs`() {
+        val monogramPng = LauncherIconGenerator.generateForegroundPng(
+            iconType = IconType.MONOGRAM,
+            monogram = "TB",
+            symbol = IconSymbol.BOLT,
+            foregroundHex = "#4F46E5"
+        )
+        assertTrue(monogramPng.isNotEmpty())
+        val monoBmp = BitmapFactory.decodeByteArray(monogramPng, 0, monogramPng.size)
+        assertNotNull(monoBmp)
+        assertEquals(432, monoBmp.width)
+        assertEquals(432, monoBmp.height)
+
+        IconSymbol.entries.forEach { symbol ->
+            val symbolPng = LauncherIconGenerator.generateForegroundPng(
+                iconType = IconType.SYMBOL,
+                monogram = "TB",
+                symbol = symbol,
+                foregroundHex = "#0EA5E9"
+            )
+            assertTrue("Empty PNG for $symbol", symbolPng.isNotEmpty())
+        }
     }
 }

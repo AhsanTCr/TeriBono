@@ -12,14 +12,30 @@ enum class NavigationStyle(val label: String) {
     SINGLE_SCREEN("Single Screen")
 }
 
+enum class IconType(val label: String) {
+    MONOGRAM("Monogram"),
+    SYMBOL("Symbol")
+}
+
+enum class IconSymbol(val label: String) {
+    BOLT("Bolt"),
+    STAR("Star"),
+    HEART("Heart"),
+    WALLET("Wallet"),
+    COMPASS("Compass"),
+    NOTES("Notes"),
+    SHIELD("Shield"),
+    CODE("Code")
+}
+
 data class GitHubCredentials(
     val token: String = "",
     val username: String = "",
     val templateRepo: String = DEFAULT_TEMPLATE_REPO,
     val keystoreBase64: String = "",
-    val storePassword: String = "",
-    val keyPassword: String = "",
-    val keyAlias: String = "releasekey"
+    val storePassword: String = DEFAULT_STORE_PASSWORD,
+    val keyPassword: String = DEFAULT_STORE_PASSWORD,
+    val keyAlias: String = DEFAULT_KEY_ALIAS
 ) {
     val hasRequiredFields: Boolean
         get() = token.isNotBlank() && username.isNotBlank() && templateRepo.isNotBlank()
@@ -29,6 +45,8 @@ data class GitHubCredentials(
 
     companion object {
         const val DEFAULT_TEMPLATE_REPO = "ahsantcr/SupinoRatcher"
+        const val DEFAULT_STORE_PASSWORD = "app123456"
+        const val DEFAULT_KEY_ALIAS = "releasekey"
     }
 }
 
@@ -40,7 +58,15 @@ data class AppProjectConfig(
     val primaryColorHex: String = "#4F46E5",
     val accentColorHex: String = "#0EA5E9",
     val iconBgColorHex: String = "#EEF2FF",
+    val iconType: IconType = IconType.MONOGRAM,
+    val iconMonogram: String = "PN",
+    val iconSymbol: IconSymbol = IconSymbol.BOLT,
+    val iconForegroundHex: String = "#4F46E5",
     val navigationStyle: NavigationStyle = NavigationStyle.BOTTOM_BAR,
+    val versionName: String = "1.0.0",
+    val updateDialogTitle: String = "Update Available",
+    val enableWebView: Boolean = false,
+    val appUrl: String = "",
     val enableAutoUpdater: Boolean = true,
     val enableForceUpdate: Boolean = false,
     val enableOfflineBanner: Boolean = true
@@ -78,9 +104,42 @@ data class BuildErrorInfo(
     val rawResponse: String = ""
 )
 
+data class ActionsJobStep(
+    val name: String,
+    val status: String,
+    val conclusion: String
+)
+
+data class ActionsJobInfo(
+    val jobId: Long,
+    val name: String,
+    val status: String,
+    val conclusion: String,
+    val steps: List<ActionsJobStep> = emptyList()
+)
+
+sealed interface JobLogState {
+    data object Idle : JobLogState
+    data class Loading(val jobName: String) : JobLogState
+    data class Loaded(val jobName: String, val text: String) : JobLogState
+    data class Error(val jobName: String, val message: String) : JobLogState
+}
+
+data class ActiveBuildSnapshot(
+    val owner: String,
+    val repoName: String,
+    val repoHtmlUrl: String,
+    val actionsUrl: String,
+    val targetCommitSha: String,
+    val runId: Long? = null,
+    val startedAt: Long = System.currentTimeMillis()
+)
+
 data class BuildProgressState(
     val isBuilding: Boolean = false,
     val steps: List<BuildStepItem> = BuildPhase.entries.map { BuildStepItem(it) },
+    val jobs: List<ActionsJobInfo> = emptyList(),
+    val activeRunId: Long? = null,
     val repoHtmlUrl: String? = null,
     val actionsUrl: String? = null,
     val apkDownloadUrl: String? = null,
@@ -98,6 +157,14 @@ sealed interface ConnectionCheckState {
     data object Checking : ConnectionCheckState
     data class Success(val message: String) : ConnectionCheckState
     data class Error(val message: String) : ConnectionCheckState
+}
+
+sealed interface RepoAvailabilityState {
+    data object Idle : RepoAvailabilityState
+    data object Checking : RepoAvailabilityState
+    data class Available(val message: String) : RepoAvailabilityState
+    data class Taken(val message: String) : RepoAvailabilityState
+    data class Error(val message: String) : RepoAvailabilityState
 }
 
 sealed interface KeystoreGenState {
@@ -122,7 +189,15 @@ data class SavedProjectRecord(
     val primaryColorHex: String,
     val accentColorHex: String,
     val iconBgColorHex: String,
+    val iconType: IconType = IconType.MONOGRAM,
+    val iconMonogram: String = "APP",
+    val iconSymbol: IconSymbol = IconSymbol.BOLT,
+    val iconForegroundHex: String = "#4F46E5",
     val navStyle: NavigationStyle,
+    val versionName: String = "1.0.0",
+    val updateDialogTitle: String = "Update Available",
+    val enableWebView: Boolean = false,
+    val appUrl: String = "",
     val enableUpdater: Boolean,
     val enableForceUpdate: Boolean,
     val enableOfflineBanner: Boolean,
@@ -148,6 +223,14 @@ enum class InfoTopic(val title: String, val message: String) {
     PACKAGE_NAME(
         title = "Package Name",
         message = "Unique Android applicationId (e.g., com.app.myapp). Lowercase letters, numbers, and dots only."
+    ),
+    ICON_STUDIO(
+        title = "Launcher Icon",
+        message = "Generates a crisp 432×432 adaptive foreground PNG from your monogram or chosen symbol and commits it directly to your new repository."
+    ),
+    APP_URL(
+        title = "WebView URL",
+        message = "Optional HTTPS URL injected as {{APP_URL}} and {{ENABLE_WEBVIEW}} so your template can launch as a clean WebView wrapper."
     ),
     AUTO_UPDATER(
         title = "Auto-Updater",
