@@ -69,6 +69,16 @@ jobs:
           echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
 
+      - name: Sync App Version with Release Tag
+        run: |
+          {
+            echo "VERSION_MAJOR=1"
+            echo "VERSION_MINOR=0"
+            echo "VERSION_PATCH=${{ github.run_number }}"
+            echo "VERSION_CODE=${{ github.run_number }}"
+          } > version.properties
+          cat version.properties
+
       - name: Build Signed Release APK
         run: |
           if [ -f "./gradlew" ]; then

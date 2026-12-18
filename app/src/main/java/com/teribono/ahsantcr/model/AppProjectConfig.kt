@@ -124,7 +124,7 @@ data class SavedProjectRecord(
 enum class InfoTopic(val title: String, val message: String) {
     GITHUB_TOKEN(
         title = "GitHub Token",
-        message = "Personal Access Token (classic with 'repo' + 'workflow' scopes, or fine-grained with Repository & Actions write access). Stored encrypted on this device."
+        message = "Go to GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token. Check 'repo' and 'workflow', copy the ghp_... value, and paste it here."
     ),
     TEMPLATE_REPO(
         title = "Template Repo",

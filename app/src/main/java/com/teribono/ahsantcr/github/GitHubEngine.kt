@@ -51,7 +51,7 @@ class GitHubEngine(
         githubOwner: String,
         templateRepo: String
     ): Result<String> = withContext(Dispatchers.IO) {
-        val cleanToken = token.trim()
+        val cleanToken = sanitizeToken(token)
         val cleanOwner = githubOwner.trim()
         val cleanTemplate = templateRepo.trim()
 
@@ -81,7 +81,10 @@ class GitHubEngine(
                     }
                 } else {
                     val apiMsg = extractGitHubMessage(body)
-                    val msg = if (apiMsg.isNotBlank()) "HTTP ${response.code}: $apiMsg" else "HTTP ${response.code}"
+                    val msg = when (response.code) {
+                        401 -> "HTTP 401: Bad credentials. Paste a valid ghp_ or github_pat_ token."
+                        else -> if (apiMsg.isNotBlank()) "HTTP ${response.code}: $apiMsg" else "HTTP ${response.code}"
+                    }
                     throw IllegalStateException(msg)
                 }
             }
@@ -93,7 +96,7 @@ class GitHubEngine(
         config: AppProjectConfig,
         onPhaseUpdate: (BuildPhase, String) -> Unit
     ): BuildOutcome = withContext(Dispatchers.IO) {
-        val githubToken = credentials.token.trim()
+        val githubToken = sanitizeToken(credentials.token)
         val githubOwner = credentials.username.trim()
         val newRepoName = config.repoName.trim()
         val templateRepoInput = credentials.templateRepo.trim()
@@ -680,11 +683,13 @@ class GitHubEngine(
         URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 
     private fun authorizedRequest(token: String, url: String): Request.Builder {
+        val clean = sanitizeToken(token)
         return Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer $token")
+            .header("Authorization", "Bearer $clean")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "TeriBono-Android")
     }
 
     private fun extractGitHubMessage(body: String): String =
@@ -693,7 +698,7 @@ class GitHubEngine(
     private fun friendlyHttpMessage(code: Int, fallbackTitle: String, body: String): String {
         val apiMessage = extractGitHubMessage(body)
         return when (code) {
-            401 -> "Invalid GitHub token (HTTP 401)."
+            401 -> "Invalid GitHub token (HTTP 401). Regenerate a ghp_ or github_pat_ token."
             403 -> "Permission denied (HTTP 403)."
             404 -> "Resource not found (HTTP 404)."
             422 -> if (apiMessage.isNotBlank()) apiMessage else "Validation failed (HTTP 422)."
@@ -707,5 +712,15 @@ class GitHubEngine(
             "app/src/main/java/{{PACKAGE_PATH}}/",
             "app/src/main/java/com/template/app/"
         )
+
+        fun sanitizeToken(raw: String): String {
+            var t = raw.trim().trim('"', '\'')
+            if (t.startsWith("Bearer ", ignoreCase = true)) {
+                t = t.substring(7).trim()
+            } else if (t.startsWith("token ", ignoreCase = true)) {
+                t = t.substring(6).trim()
+            }
+            return t.replace(Regex("[\\s\\u200B-\\u200D\\uFEFF]"), "")
+        }
     }
 }

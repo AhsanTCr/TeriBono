@@ -29,13 +29,14 @@ object SelfUpdateChecker {
             val request = Request.Builder()
                 .url("https://api.github.com/repos/$repo/releases/latest")
                 .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "TeriBono-Android")
                 .build()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@runCatching null
                 val body = response.body?.string() ?: return@runCatching null
                 val json = JSONObject(body)
-                val latestTag = json.optString("tag_name").trim().removePrefix("v")
+                val latestTag = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
                 val htmlUrl = json.optString("html_url").trim()
                 val releaseName = json.optString("name", "v$latestTag").trim()
 

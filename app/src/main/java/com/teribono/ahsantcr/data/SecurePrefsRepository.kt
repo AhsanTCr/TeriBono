@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.model.GitHubCredentials
 
 class SecurePrefsRepository(context: Context) {
@@ -43,7 +44,7 @@ class SecurePrefsRepository(context: Context) {
 
     fun saveCredentials(credentials: GitHubCredentials) {
         prefs.edit()
-            .putString(KEY_TOKEN, credentials.token.trim())
+            .putString(KEY_TOKEN, GitHubEngine.sanitizeToken(credentials.token))
             .putString(KEY_USERNAME, credentials.username.trim())
             .putString(
                 KEY_TEMPLATE_REPO,

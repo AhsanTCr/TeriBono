@@ -72,7 +72,15 @@ class TeriBonoUnitTest {
         assertTrue(SelfUpdateChecker.isNewerVersion("1.0.1", "1.0.0"))
         assertTrue(SelfUpdateChecker.isNewerVersion("1.1.0", "1.0.9"))
         assertFalse(SelfUpdateChecker.isNewerVersion("1.0.0", "1.0.0"))
+        assertFalse(SelfUpdateChecker.isNewerVersion("1.0.4", "1.0.4"))
         assertFalse(SelfUpdateChecker.isNewerVersion("0.9.9", "1.0.0"))
+    }
+
+    @Test
+    fun gitHubEngine_sanitizesPastedToken() {
+        assertEquals("ghp_abc123", GitHubEngine.sanitizeToken("  Bearer ghp_abc123\n"))
+        assertEquals("ghp_abc123", GitHubEngine.sanitizeToken("\"token ghp_abc123\""))
+        assertEquals("github_pat_xyz", GitHubEngine.sanitizeToken("github_pat_\u200Bxyz "))
     }
 
     @Test
