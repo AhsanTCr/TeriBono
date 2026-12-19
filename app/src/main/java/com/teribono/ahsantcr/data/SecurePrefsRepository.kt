@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.teribono.ahsantcr.github.GitHubEngine
+import com.teribono.ahsantcr.model.AppProjectConfig
 import com.teribono.ahsantcr.model.GitHubCredentials
+import org.json.JSONObject
 
 class SecurePrefsRepository(context: Context) {
 
@@ -31,7 +33,9 @@ class SecurePrefsRepository(context: Context) {
     fun loadCredentials(): GitHubCredentials {
         return GitHubCredentials(
             token = prefs.getString(KEY_TOKEN, "") ?: "",
-            username = prefs.getString(KEY_USERNAME, "") ?: "",
+            username = prefs.getString(KEY_USERNAME, GitHubCredentials.DEFAULT_GITHUB_OWNER)
+                ?.ifBlank { GitHubCredentials.DEFAULT_GITHUB_OWNER }
+                ?: GitHubCredentials.DEFAULT_GITHUB_OWNER,
             templateRepo = prefs.getString(KEY_TEMPLATE_REPO, GitHubCredentials.DEFAULT_TEMPLATE_REPO)
                 ?.ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
                 ?: GitHubCredentials.DEFAULT_TEMPLATE_REPO,
@@ -51,7 +55,10 @@ class SecurePrefsRepository(context: Context) {
     fun saveCredentials(credentials: GitHubCredentials) {
         prefs.edit()
             .putString(KEY_TOKEN, GitHubEngine.sanitizeToken(credentials.token))
-            .putString(KEY_USERNAME, credentials.username.trim())
+            .putString(
+                KEY_USERNAME,
+                credentials.username.trim().ifBlank { GitHubCredentials.DEFAULT_GITHUB_OWNER }
+            )
             .putString(
                 KEY_TEMPLATE_REPO,
                 credentials.templateRepo.trim().ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
@@ -60,6 +67,18 @@ class SecurePrefsRepository(context: Context) {
             .putString(KEY_STORE_PASSWORD, credentials.storePassword)
             .putString(KEY_KEY_PASSWORD, credentials.keyPassword)
             .putString(KEY_KEY_ALIAS, credentials.keyAlias.trim())
+            .apply()
+    }
+
+    fun loadDraftConfig(): AppProjectConfig {
+        val raw = prefs.getString(KEY_DRAFT_CONFIG_JSON, null) ?: return AppProjectConfig()
+        return runCatching { AppProjectConfigJson.fromJson(JSONObject(raw)) }
+            .getOrDefault(AppProjectConfig())
+    }
+
+    fun saveDraftConfig(config: AppProjectConfig) {
+        prefs.edit()
+            .putString(KEY_DRAFT_CONFIG_JSON, AppProjectConfigJson.toJson(config).toString())
             .apply()
     }
 
@@ -74,5 +93,6 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_STORE_PASSWORD = "store_password"
         private const val KEY_KEY_PASSWORD = "key_password"
         private const val KEY_KEY_ALIAS = "key_alias"
+        private const val KEY_DRAFT_CONFIG_JSON = "active_draft_config_json"
     }
 }

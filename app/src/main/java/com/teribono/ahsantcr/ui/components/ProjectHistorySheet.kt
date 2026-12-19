@@ -531,7 +531,7 @@ private fun SavedProjectCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = project.packageName,
+                    text = "${project.packageName} • ${project.config.appMode.label}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

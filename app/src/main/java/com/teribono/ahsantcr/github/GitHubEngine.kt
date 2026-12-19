@@ -9,7 +9,6 @@ import com.teribono.ahsantcr.model.BuildPhase
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.RepoAvailabilityState
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
-import com.teribono.ahsantcr.utils.ScreenCodeGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -264,8 +263,8 @@ class GitHubEngine(
             newRepoName = newRepoName,
             isPrivateRepo = config.isPrivateRepo
         )
-        // Wait ~3 seconds so GitHub finishes initializing template files
-        delay(3000)
+        // Wait 3.5 seconds so GitHub finishes initializing template files
+        delay(3500)
 
         // Stage 2: Inject Release Signing Secrets (If Keystore + Password Provided)
         if (credentials.keystoreBase64.isNotBlank() && credentials.storePassword.isNotBlank()) {
@@ -459,7 +458,13 @@ class GitHubEngine(
 
             val originalContent = fetchBlobUtf8(githubToken, githubOwner, newRepoName, blobSha)
                 ?: continue
-            val updatedContent = applyPlaceholders(originalContent, config, githubOwner)
+            val isKotlinFile = path.endsWith(".kt", ignoreCase = true)
+            val updatedContent = applyPlaceholders(
+                source = originalContent,
+                config = config,
+                githubOwner = githubOwner,
+                escapeForKotlin = isKotlinFile
+            )
 
             val matchedPrefix = SOURCE_PREFIXES.firstOrNull { path.startsWith(it) }
             if (matchedPrefix != null) {
@@ -937,39 +942,94 @@ class GitHubEngine(
     internal fun applyPlaceholders(
         source: String,
         config: AppProjectConfig,
-        githubOwner: String
+        githubOwner: String,
+        escapeForKotlin: Boolean = false
     ): String {
+        fun lit(value: String): String =
+            if (escapeForKotlin) escapeKotlinString(value) else value
+
         val pkg = config.packageName.trim()
         val pkgPath = pkg.replace('.', '/')
         val appName = config.appName.trim()
+        val versionName = config.versionName.trim().ifBlank { "1.0.0" }
         val primaryHex = cleanHex6(config.primaryColorHex, "4F46E5")
         val accentHex = cleanHex6(config.accentColorHex, "0EA5E9")
         val iconBgHex = cleanHex6(config.iconBgColorHex, "EEF2FF")
-        val navName = config.navigationStyle.name
+        val homeTab = config.customHomeTab.trim().ifBlank { "Home" }
+        val extraTab = config.customExtraTab.trim().ifBlank { "Explore" }
+        val settingsTab = config.customSettingsTab.trim().ifBlank { "Settings" }
         val updateDialogTitle = config.updateDialogTitle.trim().ifBlank { "Update Available" }
-        val versionName = config.versionName.trim().ifBlank { "1.0.0" }
-        val appUrl = config.appUrl.trim()
 
         return source
-            .replace("{{APP_NAME}}", appName)
+            // 1-4: Core Identity
+            .replace("{{APP_NAME}}", lit(appName))
             .replace("{{PACKAGE_NAME}}", pkg)
             .replace("{{PACKAGE_PATH}}", pkgPath)
+            .replace("{{VERSION_NAME}}", versionName)
+            // 5-7: Colors
             .replace("{{PRIMARY_COLOR_HEX}}", "0xFF$primaryHex")
             .replace("{{ACCENT_COLOR_HEX}}", "0xFF$accentHex")
             .replace("{{ICON_BG_HEX}}", "#$iconBgHex")
+            // 8-10: Skin, Header & Typography
+            .replace("{{UI_SKIN}}", config.uiSkin.name)
+            .replace("{{HEADER_STYLE}}", config.headerStyle.name)
+            .replace("{{FONT_STYLE}}", config.fontStyle.name)
+            // 11-15: Brand Identity
+            .replace("{{BRAND_TAGLINE}}", lit(config.brandTagline.trim()))
+            .replace("{{DEVELOPER_NAME}}", lit(config.developerName.trim()))
+            .replace("{{CONTACT_EMAIL}}", lit(config.contactEmail.trim()))
+            .replace("{{SOCIAL_URL}}", lit(config.socialUrl.trim()))
+            .replace("{{PRIVACY_URL}}", lit(config.privacyUrl.trim()))
+            // 16-19: Navigation & Tab Labels
+            .replace("{{NAV_STYLE}}", config.navigationStyle.name)
+            .replace("{{CUSTOM_HOME_TAB}}", lit(homeTab))
+            .replace("{{CUSTOM_EXTRA_TAB}}", lit(extraTab))
+            .replace("{{CUSTOM_SETTINGS_TAB}}", lit(settingsTab))
+            // 20-24: Mode & Data Sources
+            .replace("{{APP_MODE}}", config.appMode.name)
+            .replace("{{APP_URL}}", lit(config.appUrl.trim()))
+            .replace("{{APP_DATA_URL}}", lit(config.appDataUrl.trim()))
+            .replace("{{WHATSAPP_NUMBER}}", lit(config.whatsappNumber.trim()))
+            .replace("{{INITIAL_ITEMS_JSON}}", lit(config.initialItemsJson.trim()))
+            // 25-28: Video Player Gestures & Playback
+            .replace("{{BRIGHTNESS_GESTURE_SIDE}}", config.brightnessGestureSide.name)
+            .replace("{{VOLUME_GESTURE_SIDE}}", config.volumeGestureSide.name)
+            .replace("{{DOUBLE_TAP_SEEK_SEC}}", config.doubleTapSeekSec.toString())
+            .replace("{{ENABLE_SPEED_CONTROL}}", config.enableSpeedControl.toString())
+            // 29-31: WebView Controls
+            .replace("{{ENABLE_AD_BLOCKER}}", config.enableAdBlocker.toString())
+            .replace("{{ENABLE_PULL_REFRESH}}", config.enablePullRefresh.toString())
+            .replace("{{SHOW_WEB_CONTROLS}}", config.showWebControls.toString())
+            // 32-35: Layout & Content Controls
+            .replace("{{GRID_COLUMNS}}", config.gridColumns.toString())
+            .replace("{{CARD_CORNER_DP}}", config.cardCornerDp.toString())
+            .replace("{{SHOW_SEARCH_BAR}}", config.showSearchBar.toString())
+            .replace("{{ALLOW_USER_ADD_ITEMS}}", config.allowUserAddItems.toString())
+            // 36-38: Study & Currency
+            .replace("{{QUIZ_TIMER_SECONDS}}", config.quizTimerSeconds.toString())
+            .replace("{{ENABLE_HAPTICS_SOUND}}", config.enableHapticsSound.toString())
+            .replace("{{CURRENCY_SYMBOL}}", lit(config.currencySymbol.symbol))
+            // 39-44: System & Ecosystem Modules
+            .replace("{{ENABLE_ONBOARDING}}", config.enableOnboarding.toString())
             .replace("{{ENABLE_UPDATER}}", config.enableAutoUpdater.toString())
             .replace("{{FORCE_UPDATE}}", config.enableForceUpdate.toString())
+            .replace("{{UPDATE_DIALOG_TITLE}}", lit(updateDialogTitle))
             .replace("{{ENABLE_OFFLINE_BANNER}}", config.enableOfflineBanner.toString())
-            .replace("{{NAV_STYLE}}", navName)
-            .replace("{{UPDATE_DIALOG_TITLE}}", updateDialogTitle)
-            .replace("{{VERSION_NAME}}", versionName)
-            .replace("{{APP_URL}}", appUrl)
+            .replace("{{REMOTE_CONFIG_URL}}", lit(config.remoteConfigUrl.trim()))
+            // Legacy compatibility aliases
             .replace("{{ENABLE_WEBVIEW}}", config.enableWebView.toString())
-            .replace("{{CUSTOM_SCREENS_CODE}}", ScreenCodeGenerator.generateAppNavigationCode(config.screens))
             .replace("{{REPO_NAME}}", config.repoName.trim())
             .replace("{{GITHUB_REPO}}", "$githubOwner/${config.repoName.trim()}")
             .replace("com.template.app", pkg)
     }
+
+    internal fun escapeKotlinString(input: String): String =
+        input
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "\\n")
+            .replace("$", "\\$")
 
     private fun resolveTemplateSlug(githubOwner: String, templateRepo: String): String {
         val cleanTemplate = templateRepo.trim()

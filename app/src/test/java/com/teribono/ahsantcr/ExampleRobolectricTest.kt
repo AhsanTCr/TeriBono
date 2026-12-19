@@ -4,10 +4,18 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.test.core.app.ApplicationProvider
 import android.util.Base64
+import com.teribono.ahsantcr.data.AppProjectConfigJson
+import com.teribono.ahsantcr.model.AppMode
+import com.teribono.ahsantcr.model.AppProjectConfig
+import com.teribono.ahsantcr.model.CurrencySymbol
+import com.teribono.ahsantcr.model.FontStyle
+import com.teribono.ahsantcr.model.HeaderStyle
 import com.teribono.ahsantcr.model.IconSymbol
 import com.teribono.ahsantcr.model.IconType
+import com.teribono.ahsantcr.model.UiSkin
 import com.teribono.ahsantcr.utils.KeystoreGenerator
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -81,5 +89,51 @@ class ExampleRobolectricTest {
             )
             assertTrue("Empty PNG for $symbol", symbolPng.isNotEmpty())
         }
+    }
+
+    @Test
+    fun `configJson round-trips all fields and handles legacy json`() {
+        val original = AppProjectConfig(
+            appName = "StudyDeck",
+            packageName = "com.app.studydeck",
+            repoName = "studydeck-android",
+            versionName = "1.5.2",
+            isPrivateRepo = true,
+            brandTagline = "Learn daily",
+            developerName = "Study Studio",
+            contactEmail = "hi@studydeck.io",
+            socialUrl = "https://studydeck.io",
+            privacyUrl = "https://studydeck.io/privacy",
+            uiSkin = UiSkin.BOLD_CONTRAST,
+            headerStyle = HeaderStyle.CENTER_MINIMAL,
+            fontStyle = FontStyle.TECH_MONO,
+            iconType = IconType.SYMBOL,
+            iconSymbol = IconSymbol.FLAME,
+            customHomeTab = "Decks",
+            customExtraTab = "Stats",
+            customSettingsTab = "Prefs",
+            appMode = AppMode.QUIZ,
+            quizTimerSeconds = 15,
+            enableHapticsSound = false,
+            currencySymbol = CurrencySymbol.SAR,
+            cardCornerDp = 24,
+            gridColumns = 3,
+            enableOnboarding = false,
+            remoteConfigUrl = "https://studydeck.io/notice.json"
+        )
+
+        val restored = AppProjectConfigJson.fromJson(AppProjectConfigJson.toJson(original))
+        assertEquals(original, restored)
+
+        val legacy = JSONObject().apply {
+            put("appName", "LegacyWeb")
+            put("packageName", "com.app.legacy")
+            put("enableWebView", true)
+            put("iconBgColorHex", "#112233")
+        }
+        val legacyConfig = AppProjectConfigJson.fromJson(legacy)
+        assertEquals(AppMode.WEBVIEW, legacyConfig.appMode)
+        assertEquals("#112233", legacyConfig.iconBgColorHex)
+        assertEquals(UiSkin.SOFT_ELEVATED, legacyConfig.uiSkin)
     }
 }

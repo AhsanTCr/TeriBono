@@ -185,6 +185,63 @@ object LauncherIconGenerator {
                 canvas.drawPath(right, stroke)
                 canvas.drawLine(cx + r * 0.12f, cy - r * 0.58f, cx - r * 0.12f, cy + r * 0.58f, stroke)
             }
+            IconSymbol.ROCKET -> {
+                val body = Path().apply {
+                    moveTo(cx, cy - r * 0.96f)
+                    quadTo(cx + r * 0.56f, cy - r * 0.36f, cx + r * 0.38f, cy + r * 0.44f)
+                    lineTo(cx - r * 0.38f, cy + r * 0.44f)
+                    quadTo(cx - r * 0.56f, cy - r * 0.36f, cx, cy - r * 0.96f)
+                    close()
+                }
+                val leftFin = Path().apply {
+                    moveTo(cx - r * 0.34f, cy + r * 0.08f)
+                    lineTo(cx - r * 0.72f, cy + r * 0.58f)
+                    lineTo(cx - r * 0.32f, cy + r * 0.44f)
+                    close()
+                }
+                val rightFin = Path().apply {
+                    moveTo(cx + r * 0.34f, cy + r * 0.08f)
+                    lineTo(cx + r * 0.72f, cy + r * 0.58f)
+                    lineTo(cx + r * 0.32f, cy + r * 0.44f)
+                    close()
+                }
+                val exhaust = Path().apply {
+                    moveTo(cx - r * 0.18f, cy + r * 0.52f)
+                    lineTo(cx, cy + r * 0.94f)
+                    lineTo(cx + r * 0.18f, cy + r * 0.52f)
+                    close()
+                }
+                canvas.drawPath(body, paint)
+                canvas.drawPath(leftFin, paint)
+                canvas.drawPath(rightFin, paint)
+                canvas.drawPath(exhaust, paint)
+                val cutout = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.TRANSPARENT
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+                }
+                canvas.drawCircle(cx, cy - r * 0.18f, r * 0.18f, cutout)
+            }
+            IconSymbol.FLAME -> {
+                val outer = Path().apply {
+                    moveTo(cx, cy - r * 0.96f)
+                    cubicTo(cx + r * 0.25f, cy - r * 0.46f, cx + r * 0.88f, cy - r * 0.12f, cx + r * 0.72f, cy + r * 0.42f)
+                    cubicTo(cx + r * 0.58f, cy + r * 0.88f, cx - r * 0.58f, cy + r * 0.88f, cx - r * 0.72f, cy + r * 0.42f)
+                    cubicTo(cx - r * 0.88f, cy - r * 0.12f, cx - r * 0.26f, cy - r * 0.42f, cx, cy - r * 0.96f)
+                    close()
+                }
+                canvas.drawPath(outer, paint)
+                val cutout = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.TRANSPARENT
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+                }
+                val inner = Path().apply {
+                    moveTo(cx, cy + r * 0.04f)
+                    cubicTo(cx + r * 0.34f, cy + r * 0.28f, cx + r * 0.30f, cy + r * 0.70f, cx, cy + r * 0.72f)
+                    cubicTo(cx - r * 0.30f, cy + r * 0.70f, cx - r * 0.34f, cy + r * 0.28f, cx, cy + r * 0.04f)
+                    close()
+                }
+                canvas.drawPath(inner, cutout)
+            }
         }
     }
 

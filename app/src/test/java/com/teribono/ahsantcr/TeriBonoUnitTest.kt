@@ -2,15 +2,19 @@ package com.teribono.ahsantcr
 
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.github.SealedBoxCrypto
+import com.teribono.ahsantcr.model.AppMode
 import com.teribono.ahsantcr.model.AppProjectConfig
-import com.teribono.ahsantcr.model.CustomScreenConfig
+import com.teribono.ahsantcr.model.CurrencySymbol
+import com.teribono.ahsantcr.model.FontStyle
+import com.teribono.ahsantcr.model.GestureSide
 import com.teribono.ahsantcr.model.GitHubCredentials
+import com.teribono.ahsantcr.model.HeaderStyle
+import com.teribono.ahsantcr.model.IconSymbol
 import com.teribono.ahsantcr.model.NavigationStyle
-import com.teribono.ahsantcr.model.ScreenIcon
-import com.teribono.ahsantcr.model.ScreenType
+import com.teribono.ahsantcr.model.UiSkin
+import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
-import com.teribono.ahsantcr.utils.ScreenCodeGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,60 +23,127 @@ import org.junit.Test
 class TeriBonoUnitTest {
 
     @Test
-    fun gitHubEngine_replacesAllSupinoRatcherPlaceholdersCorrectly() {
-        val engine = GitHubEngine()
-        val config = AppProjectConfig(
-            appName = "PocketCalc",
-            packageName = "com.app.pocketcalc",
-            repoName = "pocketcalc-android",
-            primaryColorHex = "#4F46E5",
-            accentColorHex = "#0EA5E9",
-            iconBgColorHex = "#EEF2FF",
-            navigationStyle = NavigationStyle.BOTTOM_BAR,
-            enableAutoUpdater = true,
-            enableForceUpdate = false,
-            enableOfflineBanner = true
-        )
-
-        val template = """
-            package {{PACKAGE_NAME}}
-            // path: app/src/main/java/{{PACKAGE_PATH}}/MainActivity.kt
-            val appName = "{{APP_NAME}}"
-            val pkg = "{{PACKAGE_NAME}}"
-            val primary = Color({{PRIMARY_COLOR_HEX}})
-            val accent = Color({{ACCENT_COLOR_HEX}})
-            val iconBg = "{{ICON_BG_HEX}}"
-            val updater = {{ENABLE_UPDATER}}
-            val force = {{FORCE_UPDATE}}
-            val offline = {{ENABLE_OFFLINE_BANNER}}
-            val nav = "{{NAV_STYLE}}"
-            val updateTitle = "{{UPDATE_DIALOG_TITLE}}"
-        """.trimIndent()
-
-        val result = engine.applyPlaceholders(template, config, "ahsantcr")
-
-        assertTrue(result.contains("package com.app.pocketcalc"))
-        assertTrue(result.contains("app/src/main/java/com/app/pocketcalc/MainActivity.kt"))
-        assertTrue(result.contains("val appName = \"PocketCalc\""))
-        assertTrue(result.contains("val pkg = \"com.app.pocketcalc\""))
-        assertTrue(result.contains("Color(0xFF4F46E5)"))
-        assertTrue(result.contains("Color(0xFF0EA5E9)"))
-        assertTrue(result.contains("val iconBg = \"#EEF2FF\""))
-        assertTrue(result.contains("val updater = true"))
-        assertTrue(result.contains("val force = false"))
-        assertTrue(result.contains("val offline = true"))
-        assertTrue(result.contains("val nav = \"BOTTOM_BAR\""))
-        assertTrue(result.contains("val updateTitle = \"Update Available\""))
-        assertFalse(result.contains("{{"))
+    fun studioSchema_matchesConfirmedCountsAndDefaults() {
+        val defaults = AppProjectConfig()
+        val creds = GitHubCredentials()
+        assertEquals(4, WizardStep.entries.size)
+        assertEquals(20, AppMode.entries.size)
+        assertEquals(10, IconSymbol.entries.size)
+        assertTrue(IconSymbol.entries.contains(IconSymbol.ROCKET))
+        assertTrue(IconSymbol.entries.contains(IconSymbol.FLAME))
+        assertEquals(AppMode.DASHBOARD, defaults.appMode)
+        assertEquals("ahsantcr", creds.username)
+        assertEquals("SupinoRatcher", creds.templateRepo)
+        assertEquals("app123456", creds.storePassword)
+        assertEquals("releasekey", creds.keyAlias)
+        assertEquals("ahsantcr/TeriBono", BuildConfig.GITHUB_REPO)
     }
 
     @Test
-    fun defaultTemplateRepo_matchesSupinoRatcher() {
-        val defaults = GitHubCredentials()
-        assertEquals("ahsantcr/SupinoRatcher", GitHubCredentials.DEFAULT_TEMPLATE_REPO)
-        assertEquals("ahsantcr/TeriBono", BuildConfig.GITHUB_REPO)
-        assertEquals("app123456", defaults.storePassword)
-        assertEquals("releasekey", defaults.keyAlias)
+    fun gitHubEngine_replacesAll44SupinoRatcherPlaceholders() {
+        val engine = GitHubEngine()
+        val config = AppProjectConfig(
+            appName = "ShopFlow",
+            packageName = "com.app.shopflow",
+            repoName = "shopflow-android",
+            versionName = "2.4.0",
+            primaryColorHex = "#4F46E5",
+            accentColorHex = "#0EA5E9",
+            iconBgColorHex = "#EEF2FF",
+            uiSkin = UiSkin.GLASS_MODERN,
+            headerStyle = HeaderStyle.HERO_GREETING,
+            fontStyle = FontStyle.EDITORIAL_SERIF,
+            brandTagline = "Fast retail hub",
+            developerName = "Ahsan Labs",
+            contactEmail = "help@shopflow.app",
+            socialUrl = "https://shopflow.app",
+            privacyUrl = "https://shopflow.app/privacy",
+            navigationStyle = NavigationStyle.BOTTOM_BAR,
+            customHomeTab = "Shop",
+            customExtraTab = "Deals",
+            customSettingsTab = "More",
+            appMode = AppMode.CATALOG_STORE,
+            appUrl = "https://shopflow.app/web",
+            appDataUrl = "https://shopflow.app/products.json",
+            whatsappNumber = "923001234567",
+            initialItemsJson = "[{\"name\":\"Mug\"}]",
+            brightnessGestureSide = GestureSide.LEFT,
+            volumeGestureSide = GestureSide.RIGHT,
+            doubleTapSeekSec = 15,
+            enableSpeedControl = true,
+            enableAdBlocker = false,
+            enablePullRefresh = true,
+            showWebControls = false,
+            gridColumns = 3,
+            cardCornerDp = 24,
+            showSearchBar = true,
+            allowUserAddItems = false,
+            quizTimerSeconds = 30,
+            enableHapticsSound = true,
+            currencySymbol = CurrencySymbol.RS,
+            enableOnboarding = true,
+            enableAutoUpdater = true,
+            enableForceUpdate = true,
+            updateDialogTitle = "New Build",
+            enableOfflineBanner = true,
+            remoteConfigUrl = "https://shopflow.app/notice.json"
+        )
+
+        val template = listOf(
+            "{{APP_NAME}}", "{{PACKAGE_NAME}}", "{{PACKAGE_PATH}}", "{{VERSION_NAME}}",
+            "{{PRIMARY_COLOR_HEX}}", "{{ACCENT_COLOR_HEX}}", "{{ICON_BG_HEX}}",
+            "{{UI_SKIN}}", "{{HEADER_STYLE}}", "{{FONT_STYLE}}",
+            "{{BRAND_TAGLINE}}", "{{DEVELOPER_NAME}}", "{{CONTACT_EMAIL}}",
+            "{{SOCIAL_URL}}", "{{PRIVACY_URL}}",
+            "{{NAV_STYLE}}", "{{CUSTOM_HOME_TAB}}", "{{CUSTOM_EXTRA_TAB}}", "{{CUSTOM_SETTINGS_TAB}}",
+            "{{APP_MODE}}", "{{APP_URL}}", "{{APP_DATA_URL}}", "{{WHATSAPP_NUMBER}}", "{{INITIAL_ITEMS_JSON}}",
+            "{{BRIGHTNESS_GESTURE_SIDE}}", "{{VOLUME_GESTURE_SIDE}}", "{{DOUBLE_TAP_SEEK_SEC}}", "{{ENABLE_SPEED_CONTROL}}",
+            "{{ENABLE_AD_BLOCKER}}", "{{ENABLE_PULL_REFRESH}}", "{{SHOW_WEB_CONTROLS}}",
+            "{{GRID_COLUMNS}}", "{{CARD_CORNER_DP}}", "{{SHOW_SEARCH_BAR}}", "{{ALLOW_USER_ADD_ITEMS}}",
+            "{{QUIZ_TIMER_SECONDS}}", "{{ENABLE_HAPTICS_SOUND}}", "{{CURRENCY_SYMBOL}}",
+            "{{ENABLE_ONBOARDING}}", "{{ENABLE_UPDATER}}", "{{FORCE_UPDATE}}",
+            "{{UPDATE_DIALOG_TITLE}}", "{{ENABLE_OFFLINE_BANNER}}", "{{REMOTE_CONFIG_URL}}"
+        ).joinToString("|")
+
+        val result = engine.applyPlaceholders(template, config, "ahsantcr", escapeForKotlin = true)
+
+        assertFalse("Leftover placeholder found: $result", result.contains("{{"))
+        assertTrue(result.contains("ShopFlow"))
+        assertTrue(result.contains("com/app/shopflow"))
+        assertTrue(result.contains("0xFF4F46E5"))
+        assertTrue(result.contains("#EEF2FF"))
+        assertTrue(result.contains("GLASS_MODERN"))
+        assertTrue(result.contains("HERO_GREETING"))
+        assertTrue(result.contains("EDITORIAL_SERIF"))
+        assertTrue(result.contains("CATALOG_STORE"))
+        assertTrue(result.contains("923001234567"))
+        assertTrue(result.contains("Rs"))
+        assertTrue(result.contains("New Build"))
+        assertTrue(result.contains("[{\\\"name\\\":\\\"Mug\\\"}]"))
+        assertTrue(result.contains("https://shopflow.app/notice.json"))
+    }
+
+    @Test
+    fun gitHubEngine_escapesKotlinStringLiteralsOnlyForKotlinFiles() {
+        val engine = GitHubEngine()
+        val config = AppProjectConfig(
+            appName = "My \"\$App\"\nLine2",
+            brandTagline = "Path C:\\Apps",
+            initialItemsJson = "[{\"price\":\"$5\"}]"
+        )
+
+        val ktResult = engine.applyPlaceholders(
+            "{{APP_NAME}}|{{BRAND_TAGLINE}}|{{INITIAL_ITEMS_JSON}}",
+            config,
+            "ahsantcr",
+            escapeForKotlin = true
+        )
+        assertTrue(ktResult.contains("My \\\"\\\$App\\\"\\nLine2"))
+        assertTrue(ktResult.contains("Path C:\\\\Apps"))
+        assertTrue(ktResult.contains("[{\\\"price\\\":\\\"\\$5\\\"}]"))
+
+        val xmlResult = engine.applyPlaceholders("{{APP_NAME}}", config, "ahsantcr", escapeForKotlin = false)
+        assertEquals("My \"\$App\"\nLine2", xmlResult)
     }
 
     @Test
@@ -116,87 +187,10 @@ class TeriBonoUnitTest {
     }
 
     @Test
-    fun gitHubEngine_replacesExtraAppConfigPlaceholders() {
-        val engine = GitHubEngine()
-        val config = AppProjectConfig(
-            appName = "QuickWeb",
-            packageName = "com.app.quickweb",
-            repoName = "quickweb-android",
-            versionName = "2.1.0",
-            updateDialogTitle = "New Release Ready",
-            enableWebView = true,
-            appUrl = "https://example.org"
-        )
-        val template = "{{VERSION_NAME}}|{{UPDATE_DIALOG_TITLE}}|{{ENABLE_WEBVIEW}}|{{APP_URL}}"
-        assertEquals(
-            "2.1.0|New Release Ready|true|https://example.org",
-            engine.applyPlaceholders(template, config, "ahsantcr")
-        )
-    }
-
-    @Test
     fun launcherIconGenerator_derivesCleanMonogram() {
         assertEquals("PN", LauncherIconGenerator.deriveMonogram("PulseNotes"))
         assertEquals("MT", LauncherIconGenerator.deriveMonogram("my tracker"))
         assertEquals("PO", LauncherIconGenerator.deriveMonogram("pocket"))
         assertEquals("AP", LauncherIconGenerator.deriveMonogram("   "))
-    }
-
-    @Test
-    fun screenCodeGenerator_generatesEscapedRoutesAndDestinations() {
-        val screens = listOf(
-            CustomScreenConfig(
-                id = "home",
-                name = "Home \"1\" \$",
-                icon = ScreenIcon.HOME,
-                type = ScreenType.DASHBOARD
-            ),
-            CustomScreenConfig(
-                id = "web",
-                name = "Portal",
-                icon = ScreenIcon.WEB,
-                type = ScreenType.WEBVIEW,
-                webUrl = "https://example.org/?a=1&b=\$x"
-            ),
-            CustomScreenConfig(
-                id = "notes",
-                name = "Tasks",
-                icon = ScreenIcon.NOTES,
-                type = ScreenType.NOTES_TODO
-            )
-        )
-
-        val code = ScreenCodeGenerator.generateAppNavigationCode(screens)
-        assertTrue(code.contains("data class CustomAppScreen("))
-        assertTrue(code.contains("val customAppScreens: List<CustomAppScreen>"))
-        assertTrue(code.contains("Icons.Rounded.Home"))
-        assertTrue(code.contains("Icons.Rounded.Language"))
-        assertTrue(code.contains("Icons.Rounded.Description"))
-        assertTrue(code.contains("Home \\\"1\\\" \\$"))
-        assertTrue(code.contains("https://example.org/?a=1&b=\\\$x"))
-        assertTrue(code.contains("android.webkit.WebView"))
-        assertTrue(code.contains("fun CustomScreenDestination("))
-    }
-
-    @Test
-    fun gitHubEngine_injectsCustomScreensCodePlaceholder() {
-        val engine = GitHubEngine()
-        val config = AppProjectConfig(
-            appName = "StudioApp",
-            packageName = "com.app.studio",
-            repoName = "studio-android",
-            screens = listOf(
-                CustomScreenConfig(
-                    id = "s1",
-                    name = "Feed",
-                    icon = ScreenIcon.EXPLORE,
-                    type = ScreenType.CARDS_FEED
-                )
-            )
-        )
-        val result = engine.applyPlaceholders("// start\n{{CUSTOM_SCREENS_CODE}}\n// end", config, "ahsantcr")
-        assertFalse(result.contains("{{CUSTOM_SCREENS_CODE}}"))
-        assertTrue(result.contains("CARDS_FEED"))
-        assertTrue(result.contains("\"Feed\""))
     }
 }

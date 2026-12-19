@@ -44,7 +44,6 @@ import com.teribono.ahsantcr.ui.screens.Step1GitHubScreen
 import com.teribono.ahsantcr.ui.screens.Step2IdentityScreen
 import com.teribono.ahsantcr.ui.screens.Step3ThemeStudioScreen
 import com.teribono.ahsantcr.ui.screens.Step4ModulesBuildScreen
-import com.teribono.ahsantcr.ui.screens.Step4ScreensStudioScreen
 import com.teribono.ahsantcr.ui.theme.SurfaceIndigoTint
 import com.teribono.ahsantcr.ui.theme.TeriBonoTheme
 import com.teribono.ahsantcr.updater.AutoUpdateDialog
@@ -76,7 +75,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     val keystoreGenState by viewModel.keystoreGenState.collectAsStateWithLifecycle()
     val deleteRepoState by viewModel.deleteRepoState.collectAsStateWithLifecycle()
     val savedProjects by viewModel.savedProjects.collectAsStateWithLifecycle()
-    val activeInfoTopic by viewModel.activeInfoTopic.collectAsStateWithLifecycle()
+    val activeInfoContent by viewModel.activeInfoContent.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
 
     var showHistorySheet by remember { mutableStateOf(false) }
@@ -104,9 +103,9 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
         )
     }
 
-    activeInfoTopic?.let { topic ->
+    activeInfoContent?.let { content ->
         InfoPopupDialog(
-            topic = topic,
+            content = content,
             onDismiss = viewModel::dismissInfo
         )
     }
@@ -128,7 +127,6 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                     WizardStep.GITHUB_SETUP -> credentials.hasRequiredFields
                     WizardStep.IDENTITY -> config.isIdentityValid
                     WizardStep.THEME_STUDIO -> true
-                    WizardStep.SCREENS_STUDIO -> config.screens.isNotEmpty()
                     WizardStep.MODULES_BUILD -> credentials.hasRequiredFields && config.isIdentityValid
                 }
 
@@ -375,44 +373,24 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                             WizardStep.IDENTITY -> Step2IdentityScreen(
                                 config = config,
                                 repoAvailabilityState = repoAvailabilityState,
+                                onConfigChange = viewModel::updateConfig,
                                 onAppNameChange = viewModel::updateAppName,
                                 onPackageNameChange = viewModel::updatePackageName,
                                 onRepoNameChange = viewModel::updateRepoName,
                                 onCheckRepoAvailability = viewModel::checkRepoAvailability,
-                                onPrivateRepoChange = viewModel::updatePrivateRepo,
                                 onInfoClick = viewModel::showInfo
                             )
                             WizardStep.THEME_STUDIO -> Step3ThemeStudioScreen(
                                 config = config,
-                                onPrimaryColorChange = viewModel::updatePrimaryColor,
-                                onAccentColorChange = viewModel::updateAccentColor,
-                                onIconBgColorChange = viewModel::updateIconBgColor,
-                                onIconTypeChange = viewModel::updateIconType,
+                                onConfigChange = viewModel::updateConfig,
                                 onIconMonogramChange = viewModel::updateIconMonogram,
-                                onIconSymbolChange = viewModel::updateIconSymbol,
-                                onIconForegroundChange = viewModel::updateIconForeground,
-                                onNavigationStyleChange = viewModel::updateNavigationStyle,
-                                onInfoClick = viewModel::showInfo
-                            )
-                            WizardStep.SCREENS_STUDIO -> Step4ScreensStudioScreen(
-                                screens = config.screens,
-                                onAddScreen = viewModel::addScreen,
-                                onRemoveScreen = viewModel::removeScreen,
-                                onMoveUp = viewModel::moveScreenUp,
-                                onMoveDown = viewModel::moveScreenDown,
-                                onUpdateScreen = viewModel::updateScreen,
                                 onInfoClick = viewModel::showInfo
                             )
                             WizardStep.MODULES_BUILD -> Step4ModulesBuildScreen(
                                 config = config,
-                                onVersionNameChange = viewModel::updateVersionName,
-                                onUpdateDialogTitleChange = viewModel::updateUpdateDialogTitle,
-                                onEnableWebViewChange = viewModel::updateEnableWebView,
-                                onAppUrlChange = viewModel::updateAppUrl,
-                                onAutoUpdaterChange = viewModel::updateAutoUpdater,
-                                onForceUpdateChange = viewModel::updateForceUpdate,
-                                onOfflineBannerChange = viewModel::updateOfflineBanner,
-                                onInfoClick = viewModel::showInfo
+                                onConfigChange = viewModel::updateConfig,
+                                onInfoClick = viewModel::showInfo,
+                                onCustomInfoClick = viewModel::showCustomInfo
                             )
                         }
                     }

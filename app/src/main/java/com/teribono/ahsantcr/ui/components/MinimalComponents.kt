@@ -223,7 +223,7 @@ fun WizardStepBar(
 
 @Composable
 fun InfoPopupDialog(
-    topic: InfoTopic,
+    content: com.teribono.ahsantcr.model.InfoDialogContent,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -233,19 +233,19 @@ fun InfoPopupDialog(
         icon = {
             Icon(
                 imageVector = Icons.Outlined.Info,
-                contentDescription = topic.title,
+                contentDescription = content.title,
                 tint = MaterialTheme.colorScheme.primary
             )
         },
         title = {
             Text(
-                text = topic.title,
+                text = content.title,
                 style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
             Text(
-                text = topic.message,
+                text = content.message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

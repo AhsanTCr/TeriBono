@@ -16,19 +16,14 @@ import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
 import com.teribono.ahsantcr.model.ConnectionCheckState
-import com.teribono.ahsantcr.model.CustomScreenConfig
 import com.teribono.ahsantcr.model.DeleteRepoState
 import com.teribono.ahsantcr.model.GitHubCredentials
-import com.teribono.ahsantcr.model.IconSymbol
-import com.teribono.ahsantcr.model.IconType
+import com.teribono.ahsantcr.model.InfoDialogContent
 import com.teribono.ahsantcr.model.InfoTopic
 import com.teribono.ahsantcr.model.JobLogState
 import com.teribono.ahsantcr.model.KeystoreGenState
-import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.model.RepoAvailabilityState
 import com.teribono.ahsantcr.model.SavedProjectRecord
-import com.teribono.ahsantcr.model.ScreenIcon
-import com.teribono.ahsantcr.model.ScreenType
 import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.updater.UpdateInfo
@@ -53,7 +48,8 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     private val _credentials = MutableStateFlow(prefsRepository.loadCredentials())
     val credentials: StateFlow<GitHubCredentials> = _credentials.asStateFlow()
 
-    private val _config = MutableStateFlow(AppProjectConfig())
+    // Auto-loaded from EncryptedSharedPreferences draft
+    private val _config = MutableStateFlow(prefsRepository.loadDraftConfig())
     val config: StateFlow<AppProjectConfig> = _config.asStateFlow()
 
     private val _currentStep = MutableStateFlow(WizardStep.GITHUB_SETUP)
@@ -86,15 +82,15 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     private val _savedProjects = MutableStateFlow(historyRepository.loadProjects())
     val savedProjects: StateFlow<List<SavedProjectRecord>> = _savedProjects.asStateFlow()
 
-    private val _activeInfoTopic = MutableStateFlow<InfoTopic?>(null)
-    val activeInfoTopic: StateFlow<InfoTopic?> = _activeInfoTopic.asStateFlow()
+    private val _activeInfoContent = MutableStateFlow<InfoDialogContent?>(null)
+    val activeInfoContent: StateFlow<InfoDialogContent?> = _activeInfoContent.asStateFlow()
 
     private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
     val availableUpdate: StateFlow<UpdateInfo?> = _availableUpdate.asStateFlow()
 
-    private var packageManuallyEdited = false
-    private var repoManuallyEdited = false
-    private var monogramManuallyEdited = false
+    private var packageManuallyEdited = _config.value.appName != "PulseNotes"
+    private var repoManuallyEdited = _config.value.repoName != "pulsenotes-android"
+    private var monogramManuallyEdited = _config.value.iconMonogram != "PN"
 
     init {
         viewModelScope.launch {
@@ -107,11 +103,15 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun showInfo(topic: InfoTopic) {
-        _activeInfoTopic.value = topic
+        _activeInfoContent.value = topic.toDialogContent()
+    }
+
+    fun showCustomInfo(content: InfoDialogContent) {
+        _activeInfoContent.value = content
     }
 
     fun dismissInfo() {
-        _activeInfoTopic.value = null
+        _activeInfoContent.value = null
     }
 
     fun updateCredentials(transform: (GitHubCredentials) -> GitHubCredentials) {
@@ -121,6 +121,14 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             updated
         }
         _connectionState.value = ConnectionCheckState.Idle
+    }
+
+    fun updateConfig(transform: (AppProjectConfig) -> AppProjectConfig) {
+        _config.update { current ->
+            val updated = transform(current)
+            prefsRepository.saveDraftConfig(updated)
+            updated
+        }
     }
 
     fun verifyConnection() {
@@ -142,7 +150,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     fun generateKeystore() {
         val creds = _credentials.value
         val password = creds.storePassword
-        val alias = creds.keyAlias.trim().ifBlank { "releasekey" }
+        val alias = creds.keyAlias.trim().ifBlank { GitHubCredentials.DEFAULT_KEY_ALIAS }
 
         if (password.length < 6) {
             _keystoreGenState.value = KeystoreGenState.Error("Password needs 6+ characters")
@@ -181,7 +189,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         val cleanPkgSuffix = sanitizePackageSegment(name)
         val cleanRepoSlug = sanitizeRepoSegment(name)
         val derivedMonogram = LauncherIconGenerator.deriveMonogram(name)
-        _config.update { current ->
+        updateConfig { current ->
             current.copy(
                 appName = name,
                 packageName = if (packageManuallyEdited) current.packageName else "com.app.$cleanPkgSuffix",
@@ -196,13 +204,19 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
     fun updatePackageName(pkg: String) {
         packageManuallyEdited = true
-        _config.update { it.copy(packageName = pkg.lowercase().replace(" ", "")) }
+        updateConfig { it.copy(packageName = pkg.lowercase().replace(" ", "")) }
     }
 
     fun updateRepoName(repo: String) {
         repoManuallyEdited = true
         _repoAvailabilityState.value = RepoAvailabilityState.Idle
-        _config.update { it.copy(repoName = repo.replace(" ", "-")) }
+        updateConfig { it.copy(repoName = repo.replace(" ", "-")) }
+    }
+
+    fun updateIconMonogram(monogram: String) {
+        monogramManuallyEdited = true
+        val cleaned = monogram.uppercase().filter { it.isLetterOrDigit() }.take(2)
+        updateConfig { it.copy(iconMonogram = cleaned) }
     }
 
     fun checkRepoAvailability() {
@@ -214,128 +228,6 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                 token = creds.token,
                 owner = creds.username,
                 repoName = repoName
-            )
-        }
-    }
-
-    fun updatePrivateRepo(isPrivate: Boolean) {
-        _config.update { it.copy(isPrivateRepo = isPrivate) }
-    }
-
-    fun updatePrimaryColor(hex: String) {
-        _config.update { it.copy(primaryColorHex = hex) }
-    }
-
-    fun updateAccentColor(hex: String) {
-        _config.update { it.copy(accentColorHex = hex) }
-    }
-
-    fun updateIconBgColor(hex: String) {
-        _config.update { it.copy(iconBgColorHex = hex) }
-    }
-
-    fun updateIconType(type: IconType) {
-        _config.update { it.copy(iconType = type) }
-    }
-
-    fun updateIconMonogram(monogram: String) {
-        monogramManuallyEdited = true
-        val cleaned = monogram.uppercase().filter { it.isLetterOrDigit() }.take(2)
-        _config.update { it.copy(iconMonogram = cleaned) }
-    }
-
-    fun updateIconSymbol(symbol: IconSymbol) {
-        _config.update { it.copy(iconSymbol = symbol) }
-    }
-
-    fun updateIconForeground(hex: String) {
-        _config.update { it.copy(iconForegroundHex = hex) }
-    }
-
-    fun updateNavigationStyle(style: NavigationStyle) {
-        _config.update { it.copy(navigationStyle = style) }
-    }
-
-    fun updateVersionName(version: String) {
-        _config.update { it.copy(versionName = version.replace(" ", "").take(20)) }
-    }
-
-    fun updateUpdateDialogTitle(title: String) {
-        _config.update { it.copy(updateDialogTitle = title.take(48)) }
-    }
-
-    fun updateEnableWebView(enabled: Boolean) {
-        _config.update { it.copy(enableWebView = enabled) }
-    }
-
-    fun updateAppUrl(url: String) {
-        _config.update { it.copy(appUrl = url.trim()) }
-    }
-
-    fun updateAutoUpdater(enabled: Boolean) {
-        _config.update {
-            it.copy(
-                enableAutoUpdater = enabled,
-                enableForceUpdate = if (enabled) it.enableForceUpdate else false
-            )
-        }
-    }
-
-    fun updateForceUpdate(enabled: Boolean) {
-        _config.update { it.copy(enableForceUpdate = enabled) }
-    }
-
-    fun updateOfflineBanner(enabled: Boolean) {
-        _config.update { it.copy(enableOfflineBanner = enabled) }
-    }
-
-    fun addScreen() {
-        _config.update { current ->
-            if (current.screens.size >= CustomScreenConfig.MAX_SCREENS) return@update current
-            val nextIdx = current.screens.size + 1
-            val newScreen = CustomScreenConfig(
-                id = UUID.randomUUID().toString(),
-                name = "Screen $nextIdx",
-                icon = ScreenIcon.EXPLORE,
-                type = ScreenType.CARDS_FEED
-            )
-            current.copy(screens = current.screens + newScreen)
-        }
-    }
-
-    fun removeScreen(id: String) {
-        _config.update { current ->
-            if (current.screens.size <= 1) return@update current
-            current.copy(screens = current.screens.filterNot { it.id == id })
-        }
-    }
-
-    fun moveScreenUp(id: String) {
-        _config.update { current ->
-            val list = current.screens.toMutableList()
-            val idx = list.indexOfFirst { it.id == id }
-            if (idx <= 0) return@update current
-            val item = list.removeAt(idx)
-            list.add(idx - 1, item)
-            current.copy(screens = list)
-        }
-    }
-
-    fun moveScreenDown(id: String) {
-        _config.update { current ->
-            val list = current.screens.toMutableList()
-            val idx = list.indexOfFirst { it.id == id }
-            if (idx < 0 || idx >= list.lastIndex) return@update current
-            val item = list.removeAt(idx)
-            list.add(idx + 1, item)
-            current.copy(screens = list)
-        }
-    }
-
-    fun updateScreen(id: String, transform: (CustomScreenConfig) -> CustomScreenConfig) {
-        _config.update { current ->
-            current.copy(
-                screens = current.screens.map { if (it.id == id) transform(it) else it }
             )
         }
     }
@@ -367,28 +259,8 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         repoManuallyEdited = true
         monogramManuallyEdited = true
         _repoAvailabilityState.value = RepoAvailabilityState.Idle
-        _config.value = AppProjectConfig(
-            appName = record.appName,
-            packageName = record.packageName,
-            repoName = record.newRepoName,
-            isPrivateRepo = record.isPrivateRepo,
-            primaryColorHex = record.primaryColorHex,
-            accentColorHex = record.accentColorHex,
-            iconBgColorHex = record.iconBgColorHex,
-            iconType = record.iconType,
-            iconMonogram = record.iconMonogram,
-            iconSymbol = record.iconSymbol,
-            iconForegroundHex = record.iconForegroundHex,
-            navigationStyle = record.navStyle,
-            versionName = record.versionName,
-            updateDialogTitle = record.updateDialogTitle,
-            enableWebView = record.enableWebView,
-            appUrl = record.appUrl,
-            enableAutoUpdater = record.enableUpdater,
-            enableForceUpdate = record.enableForceUpdate,
-            enableOfflineBanner = record.enableOfflineBanner,
-            screens = record.screens.ifEmpty { CustomScreenConfig.defaultScreens() }
-        )
+        _config.value = record.config
+        prefsRepository.saveDraftConfig(record.config)
         _isShowingBuildProgress.value = false
         _currentStep.value = WizardStep.IDENTITY
     }
@@ -592,6 +464,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         val creds = _credentials.value
         val cfg = _config.value
         prefsRepository.saveCredentials(creds)
+        prefsRepository.saveDraftConfig(cfg)
 
         val owner = creds.username.trim()
         val repo = cfg.repoName.trim()
@@ -670,29 +543,16 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                 _savedProjects.value = historyRepository.saveProject(
                     SavedProjectRecord(
                         id = UUID.randomUUID().toString(),
-                        appName = cfg.appName.trim(),
-                        packageName = cfg.packageName.trim(),
-                        newRepoName = cfg.repoName.trim(),
-                        primaryColorHex = cfg.primaryColorHex,
-                        accentColorHex = cfg.accentColorHex,
-                        iconBgColorHex = cfg.iconBgColorHex,
-                        iconType = cfg.iconType,
-                        iconMonogram = cfg.iconMonogram,
-                        iconSymbol = cfg.iconSymbol,
-                        iconForegroundHex = cfg.iconForegroundHex,
-                        navStyle = cfg.navigationStyle,
-                        versionName = cfg.versionName.trim().ifBlank { "1.0.0" },
-                        updateDialogTitle = cfg.updateDialogTitle.trim().ifBlank { "Update Available" },
-                        enableWebView = cfg.enableWebView,
-                        appUrl = cfg.appUrl.trim(),
-                        enableUpdater = cfg.enableAutoUpdater,
-                        enableForceUpdate = cfg.enableForceUpdate,
-                        enableOfflineBanner = cfg.enableOfflineBanner,
-                        isPrivateRepo = cfg.isPrivateRepo,
+                        config = cfg.copy(
+                            appName = cfg.appName.trim(),
+                            packageName = cfg.packageName.trim(),
+                            repoName = cfg.repoName.trim(),
+                            versionName = cfg.versionName.trim().ifBlank { "1.0.0" },
+                            updateDialogTitle = cfg.updateDialogTitle.trim().ifBlank { "Update Available" }
+                        ),
                         apkDownloadUrl = outcome.apkDownloadUrl,
                         repoUrl = outcome.repoHtmlUrl,
-                        timestamp = System.currentTimeMillis(),
-                        screens = cfg.screens
+                        timestamp = System.currentTimeMillis()
                     )
                 )
 
