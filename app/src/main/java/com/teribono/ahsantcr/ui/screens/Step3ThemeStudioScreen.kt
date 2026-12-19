@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.teribono.ahsantcr.model.AppProjectConfig
+import com.teribono.ahsantcr.model.CustomScreenConfig
 import com.teribono.ahsantcr.model.IconSymbol
 import com.teribono.ahsantcr.model.IconType
 import com.teribono.ahsantcr.model.InfoTopic
@@ -104,7 +105,8 @@ fun Step3ThemeStudioScreen(
             iconType = config.iconType,
             iconMonogram = config.iconMonogram.ifBlank { "AP" },
             iconSymbol = config.iconSymbol,
-            navigationStyle = config.navigationStyle
+            navigationStyle = config.navigationStyle,
+            screens = config.screens
         )
 
         ForgeCard {
@@ -271,7 +273,8 @@ private fun LiveMiniPhonePreview(
     iconType: IconType,
     iconMonogram: String,
     iconSymbol: IconSymbol,
-    navigationStyle: NavigationStyle
+    navigationStyle: NavigationStyle,
+    screens: List<CustomScreenConfig>
 ) {
     var previewTab by remember { mutableIntStateOf(0) }
     val onPrimary = if (primaryColor.luminance() > 0.5f) Color(0xFF1A1C1E) else Color.White
@@ -480,29 +483,29 @@ private fun LiveMiniPhonePreview(
                                     .padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                val items = listOf(
-                                    Icons.Default.Home to "Home",
-                                    Icons.Default.Explore to "Explore",
-                                    Icons.Default.Settings to "Settings"
-                                )
-                                items.forEachIndexed { idx, (icon, label) ->
-                                    val selected = previewTab == idx
+                                val previewScreens = screens.ifEmpty { CustomScreenConfig.defaultScreens() }
+                                val clampedSelected = previewTab.coerceIn(0, previewScreens.lastIndex)
+                                previewScreens.forEachIndexed { idx, screen ->
+                                    val selected = clampedSelected == idx
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
+                                            .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable { previewTab = idx }
-                                            .padding(horizontal = 10.dp, vertical = 2.dp)
+                                            .padding(horizontal = 2.dp, vertical = 2.dp)
                                     ) {
                                         Icon(
-                                            imageVector = icon,
-                                            contentDescription = label,
+                                            imageVector = screen.icon.toRoundedVector(),
+                                            contentDescription = screen.name,
                                             tint = if (selected) primaryColor else Color(0xFF8A919E),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = label,
-                                            fontSize = 9.sp,
+                                            text = screen.name.ifBlank { "Tab" },
+                                            fontSize = 8.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                             color = if (selected) primaryColor else Color(0xFF8A919E)
                                         )

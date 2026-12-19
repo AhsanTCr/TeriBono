@@ -1,19 +1,29 @@
 package com.teribono.ahsantcr.github
 
 import android.util.Base64
+import com.goterl.lazysodium.LazySodium
+import com.goterl.lazysodium.LazySodiumAndroid
+import com.goterl.lazysodium.SodiumAndroid
+import com.goterl.lazysodium.utils.Key
 import java.security.SecureRandom
 
 /**
- * Pure-Kotlin implementation of libsodium crypto_box_seal (X25519 + Blake2b-256 + XSalsa20-Poly1305)
- * for encrypting GitHub Actions repository secrets without native JNI dependencies.
+ * Encrypts GitHub Actions repository secrets using verified Libsodium SealedBox
+ * (`crypto_box_seal`) via lazysodium-android + JNA, encoded with Base64.NO_WRAP.
  */
 object SealedBoxCrypto {
 
+    private val lazySodium: LazySodiumAndroid by lazy {
+        LazySodiumAndroid(SodiumAndroid())
+    }
+
     fun sealToBase64(plaintext: String, recipientPublicKeyBase64: String): String {
         val recipientPk = Base64.decode(recipientPublicKeyBase64.trim(), Base64.DEFAULT)
-        require(recipientPk.size == 32) { "Invalid recipient public key length" }
-        val sealed = seal(plaintext.toByteArray(Charsets.UTF_8), recipientPk)
-        return Base64.encodeToString(sealed, Base64.NO_WRAP)
+        require(recipientPk.size == 32) { "Invalid recipient public key length (${recipientPk.size} bytes)." }
+        val key = Key.fromBytes(recipientPk)
+        val hexCipher = lazySodium.cryptoBoxSealEasy(plaintext, key)
+        val cipherBytes = LazySodium.toBin(hexCipher)
+        return Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
     }
 
     fun seal(message: ByteArray, recipientPk: ByteArray): ByteArray {

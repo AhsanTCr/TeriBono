@@ -44,6 +44,7 @@ import com.teribono.ahsantcr.ui.screens.Step1GitHubScreen
 import com.teribono.ahsantcr.ui.screens.Step2IdentityScreen
 import com.teribono.ahsantcr.ui.screens.Step3ThemeStudioScreen
 import com.teribono.ahsantcr.ui.screens.Step4ModulesBuildScreen
+import com.teribono.ahsantcr.ui.screens.Step4ScreensStudioScreen
 import com.teribono.ahsantcr.ui.theme.SurfaceIndigoTint
 import com.teribono.ahsantcr.ui.theme.TeriBonoTheme
 import com.teribono.ahsantcr.updater.AutoUpdateDialog
@@ -127,6 +128,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                     WizardStep.GITHUB_SETUP -> credentials.hasRequiredFields
                     WizardStep.IDENTITY -> config.isIdentityValid
                     WizardStep.THEME_STUDIO -> true
+                    WizardStep.SCREENS_STUDIO -> config.screens.isNotEmpty()
                     WizardStep.MODULES_BUILD -> credentials.hasRequiredFields && config.isIdentityValid
                 }
 
@@ -390,6 +392,15 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                                 onIconSymbolChange = viewModel::updateIconSymbol,
                                 onIconForegroundChange = viewModel::updateIconForeground,
                                 onNavigationStyleChange = viewModel::updateNavigationStyle,
+                                onInfoClick = viewModel::showInfo
+                            )
+                            WizardStep.SCREENS_STUDIO -> Step4ScreensStudioScreen(
+                                screens = config.screens,
+                                onAddScreen = viewModel::addScreen,
+                                onRemoveScreen = viewModel::removeScreen,
+                                onMoveUp = viewModel::moveScreenUp,
+                                onMoveDown = viewModel::moveScreenDown,
+                                onUpdateScreen = viewModel::updateScreen,
                                 onInfoClick = viewModel::showInfo
                             )
                             WizardStep.MODULES_BUILD -> Step4ModulesBuildScreen(

@@ -135,6 +135,10 @@ dependencies {
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.androidx.security.crypto)
+  implementation("com.goterl:lazysodium-android:5.1.0") {
+    exclude(group = "net.java.dev.jna", module = "jna")
+  }
+  implementation("net.java.dev.jna:jna:5.14.0@aar")
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)

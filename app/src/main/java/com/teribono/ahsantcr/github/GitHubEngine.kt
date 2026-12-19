@@ -9,6 +9,7 @@ import com.teribono.ahsantcr.model.BuildPhase
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.RepoAvailabilityState
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
+import com.teribono.ahsantcr.utils.ScreenCodeGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -348,7 +349,7 @@ class GitHubEngine(
         }
     }
 
-    private fun injectReleaseSigningSecrets(
+    private suspend fun injectReleaseSigningSecrets(
         githubToken: String,
         githubOwner: String,
         newRepoName: String,
@@ -359,19 +360,47 @@ class GitHubEngine(
             "$API_BASE/repos/$githubOwner/$newRepoName/actions/secrets/public-key"
         ).get().build()
 
-        val (keyId, publicKey) = client.newCall(pkReq).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw GitHubApiException(
-                    stage = BuildPhase.SETTING_SECRETS,
-                    shortMessage = friendlyHttpMessage(response.code, "Failed to fetch Actions key", body),
-                    httpStatusCode = response.code,
-                    rawResponse = body.ifBlank { response.message }
-                )
+        var fetchedKey: Pair<String, String>? = null
+        var lastErrorCode: Int? = null
+        var lastErrorBody = ""
+        var lastErrorMsg = "Failed to fetch Actions key"
+
+        for (attempt in 1..5) {
+            val attemptResult = runCatching {
+                client.newCall(pkReq).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (response.isSuccessful && body.isNotBlank()) {
+                        val json = JSONObject(body)
+                        json.getString("key_id") to json.getString("key")
+                    } else {
+                        lastErrorCode = response.code
+                        lastErrorBody = body.ifBlank { response.message }
+                        lastErrorMsg = friendlyHttpMessage(response.code, "Failed to fetch Actions key", body)
+                        null
+                    }
+                }
+            }.getOrElse { err ->
+                lastErrorCode = null
+                lastErrorBody = err.message.orEmpty()
+                lastErrorMsg = err.message ?: "Failed to fetch Actions key"
+                null
             }
-            val json = JSONObject(body)
-            json.getString("key_id") to json.getString("key")
+
+            if (attemptResult != null) {
+                fetchedKey = attemptResult
+                break
+            }
+            if (attempt < 5) {
+                delay(2500)
+            }
         }
+
+        val (keyId, publicKey) = fetchedKey ?: throw GitHubApiException(
+            stage = BuildPhase.SETTING_SECRETS,
+            shortMessage = lastErrorMsg,
+            httpStatusCode = lastErrorCode,
+            rawResponse = lastErrorBody
+        )
 
         val alias = credentials.keyAlias.trim().ifBlank { "releasekey" }
         val signingPassword = credentials.storePassword
@@ -936,6 +965,7 @@ class GitHubEngine(
             .replace("{{VERSION_NAME}}", versionName)
             .replace("{{APP_URL}}", appUrl)
             .replace("{{ENABLE_WEBVIEW}}", config.enableWebView.toString())
+            .replace("{{CUSTOM_SCREENS_CODE}}", ScreenCodeGenerator.generateAppNavigationCode(config.screens))
             .replace("{{REPO_NAME}}", config.repoName.trim())
             .replace("{{GITHUB_REPO}}", "$githubOwner/${config.repoName.trim()}")
             .replace("com.template.app", pkg)

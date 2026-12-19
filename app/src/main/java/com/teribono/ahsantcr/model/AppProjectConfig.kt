@@ -4,7 +4,8 @@ enum class WizardStep(val index: Int, val shortTitle: String) {
     GITHUB_SETUP(0, "GitHub"),
     IDENTITY(1, "Identity"),
     THEME_STUDIO(2, "Theme"),
-    MODULES_BUILD(3, "Build")
+    SCREENS_STUDIO(3, "Screens"),
+    MODULES_BUILD(4, "Build")
 }
 
 enum class NavigationStyle(val label: String) {
@@ -26,6 +27,56 @@ enum class IconSymbol(val label: String) {
     NOTES("Notes"),
     SHIELD("Shield"),
     CODE("Code")
+}
+
+enum class ScreenIcon(val label: String, val materialRef: String) {
+    HOME("Home", "Icons.Rounded.Home"),
+    EXPLORE("Explore", "Icons.Rounded.Explore"),
+    WEB("Web", "Icons.Rounded.Language"),
+    VIDEO("Video", "Icons.Rounded.PlayCircle"),
+    NOTES("Notes", "Icons.Rounded.Description"),
+    STAR("Star", "Icons.Rounded.Star"),
+    FAVORITE("Favorite", "Icons.Rounded.Favorite"),
+    SHOPPING_BAG("Bag", "Icons.Rounded.ShoppingBag"),
+    PERSON("Profile", "Icons.Rounded.Person"),
+    INFO("Info", "Icons.Rounded.Info"),
+    DASHBOARD("Board", "Icons.Rounded.Dashboard"),
+    SETTINGS("Settings", "Icons.Rounded.Settings")
+}
+
+enum class ScreenType(val label: String) {
+    DASHBOARD("Dashboard"),
+    WEBVIEW("WebView"),
+    NOTES_TODO("Notes/Todo"),
+    CARDS_FEED("Cards Feed"),
+    SETTINGS("Settings")
+}
+
+data class CustomScreenConfig(
+    val id: String,
+    val name: String,
+    val icon: ScreenIcon = ScreenIcon.HOME,
+    val type: ScreenType = ScreenType.DASHBOARD,
+    val webUrl: String = ""
+) {
+    companion object {
+        const val MAX_SCREENS = 5
+
+        fun defaultScreens(): List<CustomScreenConfig> = listOf(
+            CustomScreenConfig(
+                id = "screen_home",
+                name = "Home",
+                icon = ScreenIcon.HOME,
+                type = ScreenType.DASHBOARD
+            ),
+            CustomScreenConfig(
+                id = "screen_settings",
+                name = "Settings",
+                icon = ScreenIcon.SETTINGS,
+                type = ScreenType.SETTINGS
+            )
+        )
+    }
 }
 
 data class GitHubCredentials(
@@ -69,7 +120,8 @@ data class AppProjectConfig(
     val appUrl: String = "",
     val enableAutoUpdater: Boolean = true,
     val enableForceUpdate: Boolean = false,
-    val enableOfflineBanner: Boolean = true
+    val enableOfflineBanner: Boolean = true,
+    val screens: List<CustomScreenConfig> = CustomScreenConfig.defaultScreens()
 ) {
     val isIdentityValid: Boolean
         get() = appName.isNotBlank() &&
@@ -204,7 +256,8 @@ data class SavedProjectRecord(
     val isPrivateRepo: Boolean,
     val apkDownloadUrl: String,
     val repoUrl: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val screens: List<CustomScreenConfig> = CustomScreenConfig.defaultScreens()
 )
 
 enum class InfoTopic(val title: String, val message: String) {
@@ -227,6 +280,10 @@ enum class InfoTopic(val title: String, val message: String) {
     ICON_STUDIO(
         title = "Launcher Icon",
         message = "Generates a crisp 432×432 adaptive foreground PNG from your monogram or chosen symbol and commits it directly to your new repository."
+    ),
+    SCREENS_STUDIO(
+        title = "Screens Studio",
+        message = "Design up to 5 app screens with custom names, Material Rounded icons, and starter layouts. Generated Kotlin navigation code is injected into {{CUSTOM_SCREENS_CODE}} inside AppNavigation.kt."
     ),
     APP_URL(
         title = "WebView URL",

@@ -153,7 +153,7 @@ fun WizardStepBar(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         WizardStep.entries.forEach { step ->
             val isSelected = step == currentStep
@@ -180,17 +180,17 @@ fun WizardStepBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 50.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(bgColor)
                     .clickable(enabled = isClickable) { onStepSelected(step) }
                     .testTag("wizard_tab_${step.shortTitle.lowercase()}"),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -210,7 +210,7 @@ fun WizardStepBar(
                     }
                     Text(
                         text = step.shortTitle,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

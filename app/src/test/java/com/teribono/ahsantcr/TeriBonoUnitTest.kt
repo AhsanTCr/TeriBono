@@ -3,10 +3,14 @@ package com.teribono.ahsantcr
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.github.SealedBoxCrypto
 import com.teribono.ahsantcr.model.AppProjectConfig
+import com.teribono.ahsantcr.model.CustomScreenConfig
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.NavigationStyle
+import com.teribono.ahsantcr.model.ScreenIcon
+import com.teribono.ahsantcr.model.ScreenType
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
+import com.teribono.ahsantcr.utils.ScreenCodeGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -136,5 +140,63 @@ class TeriBonoUnitTest {
         assertEquals("MT", LauncherIconGenerator.deriveMonogram("my tracker"))
         assertEquals("PO", LauncherIconGenerator.deriveMonogram("pocket"))
         assertEquals("AP", LauncherIconGenerator.deriveMonogram("   "))
+    }
+
+    @Test
+    fun screenCodeGenerator_generatesEscapedRoutesAndDestinations() {
+        val screens = listOf(
+            CustomScreenConfig(
+                id = "home",
+                name = "Home \"1\" \$",
+                icon = ScreenIcon.HOME,
+                type = ScreenType.DASHBOARD
+            ),
+            CustomScreenConfig(
+                id = "web",
+                name = "Portal",
+                icon = ScreenIcon.WEB,
+                type = ScreenType.WEBVIEW,
+                webUrl = "https://example.org/?a=1&b=\$x"
+            ),
+            CustomScreenConfig(
+                id = "notes",
+                name = "Tasks",
+                icon = ScreenIcon.NOTES,
+                type = ScreenType.NOTES_TODO
+            )
+        )
+
+        val code = ScreenCodeGenerator.generateAppNavigationCode(screens)
+        assertTrue(code.contains("data class CustomAppScreen("))
+        assertTrue(code.contains("val customAppScreens: List<CustomAppScreen>"))
+        assertTrue(code.contains("Icons.Rounded.Home"))
+        assertTrue(code.contains("Icons.Rounded.Language"))
+        assertTrue(code.contains("Icons.Rounded.Description"))
+        assertTrue(code.contains("Home \\\"1\\\" \\$"))
+        assertTrue(code.contains("https://example.org/?a=1&b=\\\$x"))
+        assertTrue(code.contains("android.webkit.WebView"))
+        assertTrue(code.contains("fun CustomScreenDestination("))
+    }
+
+    @Test
+    fun gitHubEngine_injectsCustomScreensCodePlaceholder() {
+        val engine = GitHubEngine()
+        val config = AppProjectConfig(
+            appName = "StudioApp",
+            packageName = "com.app.studio",
+            repoName = "studio-android",
+            screens = listOf(
+                CustomScreenConfig(
+                    id = "s1",
+                    name = "Feed",
+                    icon = ScreenIcon.EXPLORE,
+                    type = ScreenType.CARDS_FEED
+                )
+            )
+        )
+        val result = engine.applyPlaceholders("// start\n{{CUSTOM_SCREENS_CODE}}\n// end", config, "ahsantcr")
+        assertFalse(result.contains("{{CUSTOM_SCREENS_CODE}}"))
+        assertTrue(result.contains("CARDS_FEED"))
+        assertTrue(result.contains("\"Feed\""))
     }
 }

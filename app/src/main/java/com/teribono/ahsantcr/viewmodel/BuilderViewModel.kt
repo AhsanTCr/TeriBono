@@ -16,6 +16,7 @@ import com.teribono.ahsantcr.model.BuildProgressState
 import com.teribono.ahsantcr.model.BuildStepItem
 import com.teribono.ahsantcr.model.BuildStepStatus
 import com.teribono.ahsantcr.model.ConnectionCheckState
+import com.teribono.ahsantcr.model.CustomScreenConfig
 import com.teribono.ahsantcr.model.DeleteRepoState
 import com.teribono.ahsantcr.model.GitHubCredentials
 import com.teribono.ahsantcr.model.IconSymbol
@@ -26,6 +27,8 @@ import com.teribono.ahsantcr.model.KeystoreGenState
 import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.model.RepoAvailabilityState
 import com.teribono.ahsantcr.model.SavedProjectRecord
+import com.teribono.ahsantcr.model.ScreenIcon
+import com.teribono.ahsantcr.model.ScreenType
 import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.updater.SelfUpdateChecker
 import com.teribono.ahsantcr.updater.UpdateInfo
@@ -286,6 +289,57 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _config.update { it.copy(enableOfflineBanner = enabled) }
     }
 
+    fun addScreen() {
+        _config.update { current ->
+            if (current.screens.size >= CustomScreenConfig.MAX_SCREENS) return@update current
+            val nextIdx = current.screens.size + 1
+            val newScreen = CustomScreenConfig(
+                id = UUID.randomUUID().toString(),
+                name = "Screen $nextIdx",
+                icon = ScreenIcon.EXPLORE,
+                type = ScreenType.CARDS_FEED
+            )
+            current.copy(screens = current.screens + newScreen)
+        }
+    }
+
+    fun removeScreen(id: String) {
+        _config.update { current ->
+            if (current.screens.size <= 1) return@update current
+            current.copy(screens = current.screens.filterNot { it.id == id })
+        }
+    }
+
+    fun moveScreenUp(id: String) {
+        _config.update { current ->
+            val list = current.screens.toMutableList()
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx <= 0) return@update current
+            val item = list.removeAt(idx)
+            list.add(idx - 1, item)
+            current.copy(screens = list)
+        }
+    }
+
+    fun moveScreenDown(id: String) {
+        _config.update { current ->
+            val list = current.screens.toMutableList()
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx < 0 || idx >= list.lastIndex) return@update current
+            val item = list.removeAt(idx)
+            list.add(idx + 1, item)
+            current.copy(screens = list)
+        }
+    }
+
+    fun updateScreen(id: String, transform: (CustomScreenConfig) -> CustomScreenConfig) {
+        _config.update { current ->
+            current.copy(
+                screens = current.screens.map { if (it.id == id) transform(it) else it }
+            )
+        }
+    }
+
     fun goToStep(step: WizardStep) {
         if (step == WizardStep.GITHUB_SETUP || _credentials.value.hasRequiredFields) {
             _currentStep.value = step
@@ -332,7 +386,8 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             appUrl = record.appUrl,
             enableAutoUpdater = record.enableUpdater,
             enableForceUpdate = record.enableForceUpdate,
-            enableOfflineBanner = record.enableOfflineBanner
+            enableOfflineBanner = record.enableOfflineBanner,
+            screens = record.screens.ifEmpty { CustomScreenConfig.defaultScreens() }
         )
         _isShowingBuildProgress.value = false
         _currentStep.value = WizardStep.IDENTITY
@@ -636,7 +691,8 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                         isPrivateRepo = cfg.isPrivateRepo,
                         apkDownloadUrl = outcome.apkDownloadUrl,
                         repoUrl = outcome.repoHtmlUrl,
-                        timestamp = System.currentTimeMillis()
+                        timestamp = System.currentTimeMillis(),
+                        screens = cfg.screens
                     )
                 )
 

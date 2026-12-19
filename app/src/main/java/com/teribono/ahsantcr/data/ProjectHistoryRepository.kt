@@ -1,10 +1,13 @@
 package com.teribono.ahsantcr.data
 
 import android.content.Context
+import com.teribono.ahsantcr.model.CustomScreenConfig
 import com.teribono.ahsantcr.model.IconSymbol
 import com.teribono.ahsantcr.model.IconType
 import com.teribono.ahsantcr.model.NavigationStyle
 import com.teribono.ahsantcr.model.SavedProjectRecord
+import com.teribono.ahsantcr.model.ScreenIcon
+import com.teribono.ahsantcr.model.ScreenType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -70,6 +73,7 @@ class ProjectHistoryRepository(context: Context) {
                 val iconSymbol = runCatching {
                     IconSymbol.valueOf(obj.optString("iconSymbol", IconSymbol.BOLT.name))
                 }.getOrDefault(IconSymbol.BOLT)
+                val screens = parseScreensArray(obj.optJSONArray("screens"))
 
                 add(
                     SavedProjectRecord(
@@ -96,11 +100,37 @@ class ProjectHistoryRepository(context: Context) {
                         isPrivateRepo = obj.optBoolean("isPrivateRepo", false),
                         apkDownloadUrl = obj.optString("apkDownloadUrl"),
                         repoUrl = obj.optString("repoUrl"),
-                        timestamp = obj.optLong("timestamp", System.currentTimeMillis())
+                        timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                        screens = screens
                     )
                 )
             }
         }.sortedByDescending { it.timestamp }
+    }
+
+    private fun parseScreensArray(arr: JSONArray?): List<CustomScreenConfig> {
+        if (arr == null || arr.length() == 0) return CustomScreenConfig.defaultScreens()
+        val parsed = buildList {
+            for (i in 0 until arr.length().coerceAtMost(CustomScreenConfig.MAX_SCREENS)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val icon = runCatching {
+                    ScreenIcon.valueOf(obj.optString("icon", ScreenIcon.HOME.name))
+                }.getOrDefault(ScreenIcon.HOME)
+                val type = runCatching {
+                    ScreenType.valueOf(obj.optString("type", ScreenType.DASHBOARD.name))
+                }.getOrDefault(ScreenType.DASHBOARD)
+                add(
+                    CustomScreenConfig(
+                        id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        name = obj.optString("name", "Screen ${i + 1}").ifBlank { "Screen ${i + 1}" },
+                        icon = icon,
+                        type = type,
+                        webUrl = obj.optString("webUrl")
+                    )
+                )
+            }
+        }
+        return parsed.ifEmpty { CustomScreenConfig.defaultScreens() }
     }
 
     private fun persistList(records: List<SavedProjectRecord>) {
@@ -134,6 +164,17 @@ class ProjectHistoryRepository(context: Context) {
                 put("apkDownloadUrl", rec.apkDownloadUrl)
                 put("repoUrl", rec.repoUrl)
                 put("timestamp", rec.timestamp)
+                put("screens", JSONArray().apply {
+                    rec.screens.forEach { screen ->
+                        put(JSONObject().apply {
+                            put("id", screen.id)
+                            put("name", screen.name)
+                            put("icon", screen.icon.name)
+                            put("type", screen.type.name)
+                            put("webUrl", screen.webUrl)
+                        })
+                    }
+                })
             })
         }
         return array
