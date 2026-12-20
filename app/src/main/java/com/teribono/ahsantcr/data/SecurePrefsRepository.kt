@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.model.AppProjectConfig
 import com.teribono.ahsantcr.model.GitHubCredentials
+import com.teribono.ahsantcr.model.WizardStep
 import org.json.JSONObject
 
 class SecurePrefsRepository(context: Context) {
@@ -77,6 +78,24 @@ class SecurePrefsRepository(context: Context) {
             .apply()
     }
 
+    fun loadDraftStep(): WizardStep {
+        val raw = prefs.getString(KEY_DRAFT_STEP, null) ?: return WizardStep.GITHUB_SETUP
+        return WizardStep.entries.firstOrNull { it.name == raw } ?: WizardStep.GITHUB_SETUP
+    }
+
+    fun saveDraftStep(step: WizardStep) {
+        prefs.edit()
+            .putString(KEY_DRAFT_STEP, step.name)
+            .apply()
+    }
+
+    fun clearDraft() {
+        prefs.edit()
+            .remove(KEY_DRAFT_CONFIG_JSON)
+            .remove(KEY_DRAFT_STEP)
+            .apply()
+    }
+
     companion object {
         private const val PREFS_FILE = "teribono_secure_prefs"
         private const val FALLBACK_PREFS_FILE = "teribono_prefs_fallback"
@@ -89,5 +108,6 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_KEY_PASSWORD = "key_password"
         private const val KEY_KEY_ALIAS = "key_alias"
         private const val KEY_DRAFT_CONFIG_JSON = "active_draft_config_json"
+        private const val KEY_DRAFT_STEP = "active_draft_step"
     }
 }

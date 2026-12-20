@@ -7,6 +7,7 @@ import com.teribono.ahsantcr.data.ActiveBuildRepository
 import com.teribono.ahsantcr.data.AppProjectConfigJson
 import com.teribono.ahsantcr.data.ProjectHistoryRepository
 import com.teribono.ahsantcr.data.SecurePrefsRepository
+import com.teribono.ahsantcr.data.StarterPreset
 import com.teribono.ahsantcr.github.GitHubApiException
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.model.ActiveBuildSnapshot
@@ -31,6 +32,7 @@ import com.teribono.ahsantcr.updater.UpdateInfo
 import com.teribono.ahsantcr.utils.KeystoreGenerator
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,7 +55,12 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     private val _config = MutableStateFlow(prefsRepository.loadDraftConfig())
     val config: StateFlow<AppProjectConfig> = _config.asStateFlow()
 
-    private val _currentStep = MutableStateFlow(WizardStep.GITHUB_SETUP)
+    private val _currentStep = MutableStateFlow(
+        prefsRepository.loadDraftStep().let { savedStep ->
+            if (savedStep == WizardStep.GITHUB_SETUP || _credentials.value.hasRequiredFields) savedStep
+            else WizardStep.GITHUB_SETUP
+        }
+    )
     val currentStep: StateFlow<WizardStep> = _currentStep.asStateFlow()
 
     private val _isShowingBuildProgress = MutableStateFlow(false)
@@ -92,9 +99,14 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     private val _latestUpdate = MutableStateFlow<UpdateInfo?>(null)
     val latestUpdate: StateFlow<UpdateInfo?> = _latestUpdate.asStateFlow()
 
-    private var packageManuallyEdited = _config.value.appName != "PulseNotes"
-    private var repoManuallyEdited = _config.value.repoName != "pulsenotes-android"
-    private var monogramManuallyEdited = _config.value.iconMonogram != "PN"
+    private var activeBuildJob: Job? = null
+
+    private var packageManuallyEdited =
+        _config.value.packageName != "com.app.${sanitizePackageSegment(_config.value.appName)}"
+    private var repoManuallyEdited =
+        _config.value.repoName != "${sanitizeRepoSegment(_config.value.appName)}-android"
+    private var monogramManuallyEdited =
+        _config.value.iconMonogram != LauncherIconGenerator.deriveMonogram(_config.value.appName)
 
     init {
         viewModelScope.launch {
@@ -251,20 +263,45 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun setCurrentStep(step: WizardStep) {
+        _currentStep.value = step
+        prefsRepository.saveDraftStep(step)
+    }
+
     fun goToStep(step: WizardStep) {
         if (step == WizardStep.GITHUB_SETUP || _credentials.value.hasRequiredFields) {
-            _currentStep.value = step
+            setCurrentStep(step)
         }
     }
 
     fun nextStep() {
         val nextIndex = (_currentStep.value.index + 1).coerceAtMost(WizardStep.entries.lastIndex)
-        _currentStep.value = WizardStep.entries[nextIndex]
+        setCurrentStep(WizardStep.entries[nextIndex])
     }
 
     fun previousStep() {
         val prevIndex = (_currentStep.value.index - 1).coerceAtLeast(0)
-        _currentStep.value = WizardStep.entries[prevIndex]
+        setCurrentStep(WizardStep.entries[prevIndex])
+    }
+
+    fun applyStarterPreset(preset: StarterPreset) {
+        updateConfig { current -> preset.apply(current) }
+    }
+
+    fun resetDraft() {
+        packageManuallyEdited = false
+        repoManuallyEdited = false
+        monogramManuallyEdited = false
+        _repoAvailabilityState.value = RepoAvailabilityState.Idle
+        _isShowingBuildProgress.value = false
+        _buildProgress.value = BuildProgressState()
+        _deleteRepoState.value = DeleteRepoState.Idle
+        _jobLogState.value = JobLogState.Idle
+        val fresh = AppProjectConfig()
+        _config.value = fresh
+        prefsRepository.clearDraft()
+        val landingStep = if (_credentials.value.hasRequiredFields) WizardStep.IDENTITY else WizardStep.GITHUB_SETUP
+        setCurrentStep(landingStep)
     }
 
     fun closeBuildProgress() {
@@ -292,7 +329,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _config.value = config
         prefsRepository.saveDraftConfig(config)
         _isShowingBuildProgress.value = false
-        _currentStep.value = targetStep
+        setCurrentStep(targetStep)
     }
 
     fun exportHistoryJson(): String = historyRepository.exportAllJson()
@@ -378,7 +415,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
         _deleteRepoState.value = DeleteRepoState.Idle
         _jobLogState.value = JobLogState.Idle
-        _currentStep.value = WizardStep.BUILD
+        setCurrentStep(WizardStep.BUILD)
         _isShowingBuildProgress.value = true
         _buildProgress.value = BuildProgressState(
             isBuilding = true,
@@ -524,6 +561,8 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun startBuild() {
+        if (activeBuildJob?.isActive == true || _buildProgress.value.isBuilding) return
+
         val creds = _credentials.value
         val cfg = _config.value
         prefsRepository.saveCredentials(creds)
@@ -535,7 +574,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
         _deleteRepoState.value = DeleteRepoState.Idle
         _jobLogState.value = JobLogState.Idle
-        _currentStep.value = WizardStep.BUILD
+        setCurrentStep(WizardStep.BUILD)
         _isShowingBuildProgress.value = true
         _buildProgress.value = BuildProgressState(
             isBuilding = true,
@@ -548,7 +587,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             }
         )
 
-        viewModelScope.launch {
+        activeBuildJob = viewModelScope.launch {
             var currentActivePhase = BuildPhase.CREATING_REPO
             var latestSnapshot: ActiveBuildSnapshot? = null
 

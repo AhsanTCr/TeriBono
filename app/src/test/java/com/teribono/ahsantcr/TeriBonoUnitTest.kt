@@ -1,5 +1,6 @@
 package com.teribono.ahsantcr
 
+import com.teribono.ahsantcr.data.ReadyToLaunchPresets
 import com.teribono.ahsantcr.engine.SmartCommandParser
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.github.SealedBoxCrypto
@@ -37,12 +38,46 @@ class TeriBonoUnitTest {
         assertEquals(18, defaults.cardCornerDp)
         assertEquals(2, defaults.cardElevationDp)
         assertEquals("1234", defaults.ownerAdminPin)
+        assertFalse(defaults.enableOfflineBanner)
         assertEquals("", creds.username)
         assertEquals("ahsantcr/SupinoRatcher", creds.templateRepo)
         assertEquals("app123456", creds.storePassword)
         assertEquals("releasekey", creds.keyAlias)
         assertEquals("ahsantcr/TeriBono", BuildConfig.GITHUB_REPO)
         assertFalse(creds.hasRequiredFields)
+    }
+
+    @Test
+    fun starterPresets_includeAllSixReadyToLaunchPresets() {
+        val presets = ReadyToLaunchPresets.all
+        assertEquals(6, presets.size)
+        assertEquals(
+            listOf(
+                "Islamic App",
+                "WhatsApp Store",
+                "Quotes & Status",
+                "Trivia Quiz",
+                "Website App",
+                "HD Wallpapers"
+            ),
+            presets.map { it.title }
+        )
+
+        presets.forEach { preset ->
+            val applied = preset.apply(AppProjectConfig(appName = "DemoApp", packageName = "com.acme.demo", repoName = "demo-app"))
+            assertEquals("DemoApp", applied.appName)
+            assertEquals("com.acme.demo", applied.packageName)
+            assertEquals("demo-app", applied.repoName)
+            assertEquals(preset.appMode, applied.appMode)
+            assertEquals(preset.themePreset, applied.themePreset)
+            assertEquals(preset.iconSymbol, applied.iconSymbol)
+            assertFalse("Offline banner should stay off for ${preset.id}", applied.enableOfflineBanner)
+            if (preset.appMode == AppMode.WEBVIEW) {
+                assertTrue(applied.appUrl.startsWith("https://"))
+            } else {
+                assertTrue("Expected starter items for ${preset.id}", applied.starterItems.isNotEmpty())
+            }
+        }
     }
 
     @Test

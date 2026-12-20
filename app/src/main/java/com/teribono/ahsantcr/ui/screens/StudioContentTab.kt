@@ -1,5 +1,6 @@
 package com.teribono.ahsantcr.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -62,51 +63,8 @@ internal fun StudioContentTab(
     config: AppProjectConfig,
     onConfigChange: ((AppProjectConfig) -> AppProjectConfig) -> Unit
 ) {
-    var editingItemIndex by remember { mutableStateOf<Int?>(null) }
-    var showAddItemDialog by remember { mutableStateOf(false) }
-    var showBulkImportDialog by remember { mutableStateOf(false) }
     var editingActionIndex by remember { mutableStateOf<Int?>(null) }
     var showAddActionDialog by remember { mutableStateOf(false) }
-
-    if (showBulkImportDialog) {
-        BulkItemsImportDialog(
-            onImport = { imported ->
-                if (imported.isNotEmpty()) {
-                    onConfigChange { cfg ->
-                        cfg.copy(
-                            starterItems = cfg.starterItems + imported,
-                            legacyInitialItemsJson = ""
-                        )
-                    }
-                }
-                showBulkImportDialog = false
-            },
-            onDismiss = { showBulkImportDialog = false }
-        )
-    }
-
-    if (showAddItemDialog || editingItemIndex != null) {
-        val existing = editingItemIndex?.let { config.starterItems.getOrNull(it) }
-        UniversalItemDialog(
-            initial = existing,
-            isQuizMode = config.appMode == AppMode.QUIZ,
-            onSave = { item ->
-                onConfigChange { cfg ->
-                    val list = cfg.starterItems.toMutableList()
-                    val idx = editingItemIndex
-                    if (idx != null && idx in list.indices) list[idx] = item
-                    else list.add(item)
-                    cfg.copy(starterItems = list, legacyInitialItemsJson = "")
-                }
-                showAddItemDialog = false
-                editingItemIndex = null
-            },
-            onDismiss = {
-                showAddItemDialog = false
-                editingItemIndex = null
-            }
-        )
-    }
 
     if (showAddActionDialog || editingActionIndex != null) {
         val existing = editingActionIndex?.let { config.quickActions.getOrNull(it) }
@@ -131,152 +89,10 @@ internal fun StudioContentTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Starter Items Manager + Bulk CSV Importer
-        ForgeCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Starter Items (${config.starterItems.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { showBulkImportDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("bulk_import_items_button")
-                    ) {
-                        Icon(Icons.Rounded.PlaylistAdd, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Bulk CSV", style = MaterialTheme.typography.labelMedium)
-                    }
-                    FilledTonalButton(
-                        onClick = { showAddItemDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("add_starter_item_button")
-                    ) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add")
-                    }
-                }
-            }
-
-            if (config.starterItems.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = SurfaceSoftTint,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "No custom items yet. Sample cards show in preview.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    config.starterItems.forEachIndexed { idx, item ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = SurfaceSoftTint,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val meta = listOfNotNull(
-                                        item.category.takeIf(String::isNotBlank),
-                                        item.price.takeIf(String::isNotBlank),
-                                        item.subtitle.takeIf(String::isNotBlank)
-                                    ).joinToString(" • ")
-                                    if (meta.isNotBlank()) {
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (idx > 0) {
-                                            onConfigChange { cfg ->
-                                                val list = cfg.starterItems.toMutableList()
-                                                val tmp = list[idx - 1]
-                                                list[idx - 1] = list[idx]
-                                                list[idx] = tmp
-                                                cfg.copy(starterItems = list)
-                                            }
-                                        }
-                                    },
-                                    enabled = idx > 0,
-                                    modifier = Modifier.testTag("move_item_up_$idx")
-                                ) {
-                                    Icon(Icons.Rounded.ArrowUpward, "Move up", modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (idx < config.starterItems.lastIndex) {
-                                            onConfigChange { cfg ->
-                                                val list = cfg.starterItems.toMutableList()
-                                                val tmp = list[idx + 1]
-                                                list[idx + 1] = list[idx]
-                                                list[idx] = tmp
-                                                cfg.copy(starterItems = list)
-                                            }
-                                        }
-                                    },
-                                    enabled = idx < config.starterItems.lastIndex,
-                                    modifier = Modifier.testTag("move_item_down_$idx")
-                                ) {
-                                    Icon(Icons.Rounded.ArrowDownward, "Move down", modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(
-                                    onClick = { editingItemIndex = idx },
-                                    modifier = Modifier.testTag("edit_item_$idx")
-                                ) {
-                                    Icon(Icons.Rounded.Edit, "Edit item", modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        onConfigChange { cfg ->
-                                            cfg.copy(starterItems = cfg.starterItems.filterIndexed { i, _ -> i != idx })
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("delete_item_$idx")
-                                ) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Delete item", modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        StarterItemsManagerCard(
+            config = config,
+            onConfigChange = onConfigChange
+        )
 
         // Quick Actions CRUD
         ForgeCard {
@@ -375,6 +191,212 @@ internal fun StudioContentTab(
                 placeholder = "Open",
                 testTag = "primary_action_text_input"
             )
+        }
+    }
+}
+
+@Composable
+internal fun StarterItemsManagerCard(
+    config: AppProjectConfig,
+    onConfigChange: ((AppProjectConfig) -> AppProjectConfig) -> Unit,
+    titleLabel: String = "Starter Items",
+    emptyHint: String = "No custom items yet. Sample cards show in preview.",
+    showBulkCsv: Boolean = true
+) {
+    var editingItemIndex by remember { mutableStateOf<Int?>(null) }
+    var showAddItemDialog by remember { mutableStateOf(false) }
+    var showBulkImportDialog by remember { mutableStateOf(false) }
+
+    if (showBulkImportDialog) {
+        BackHandler { showBulkImportDialog = false }
+        BulkItemsImportDialog(
+            onImport = { imported ->
+                if (imported.isNotEmpty()) {
+                    onConfigChange { cfg ->
+                        cfg.copy(
+                            starterItems = cfg.starterItems + imported,
+                            legacyInitialItemsJson = ""
+                        )
+                    }
+                }
+                showBulkImportDialog = false
+            },
+            onDismiss = { showBulkImportDialog = false }
+        )
+    }
+
+    if (showAddItemDialog || editingItemIndex != null) {
+        BackHandler {
+            showAddItemDialog = false
+            editingItemIndex = null
+        }
+        val existing = editingItemIndex?.let { config.starterItems.getOrNull(it) }
+        UniversalItemDialog(
+            initial = existing,
+            isQuizMode = config.appMode == AppMode.QUIZ,
+            onSave = { item ->
+                onConfigChange { cfg ->
+                    val list = cfg.starterItems.toMutableList()
+                    val idx = editingItemIndex
+                    if (idx != null && idx in list.indices) list[idx] = item
+                    else list.add(item)
+                    cfg.copy(starterItems = list, legacyInitialItemsJson = "")
+                }
+                showAddItemDialog = false
+                editingItemIndex = null
+            },
+            onDismiss = {
+                showAddItemDialog = false
+                editingItemIndex = null
+            }
+        )
+    }
+
+    ForgeCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "$titleLabel (${config.starterItems.size})",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (showBulkCsv) {
+                    OutlinedButton(
+                        onClick = { showBulkImportDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("bulk_import_items_button")
+                    ) {
+                        Icon(Icons.Rounded.PlaylistAdd, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Bulk CSV", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                FilledTonalButton(
+                    onClick = { showAddItemDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("add_starter_item_button")
+                ) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add")
+                }
+            }
+        }
+
+        if (config.starterItems.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceSoftTint,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = emptyHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                config.starterItems.forEachIndexed { idx, item ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = SurfaceSoftTint,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val meta = listOfNotNull(
+                                    item.category.takeIf(String::isNotBlank),
+                                    item.price.takeIf(String::isNotBlank),
+                                    item.subtitle.takeIf(String::isNotBlank)
+                                ).joinToString(" • ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        onConfigChange { cfg ->
+                                            val list = cfg.starterItems.toMutableList()
+                                            val tmp = list[idx - 1]
+                                            list[idx - 1] = list[idx]
+                                            list[idx] = tmp
+                                            cfg.copy(starterItems = list)
+                                        }
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.testTag("move_item_up_$idx")
+                            ) {
+                                Icon(Icons.Rounded.ArrowUpward, "Move up", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < config.starterItems.lastIndex) {
+                                        onConfigChange { cfg ->
+                                            val list = cfg.starterItems.toMutableList()
+                                            val tmp = list[idx + 1]
+                                            list[idx + 1] = list[idx]
+                                            list[idx] = tmp
+                                            cfg.copy(starterItems = list)
+                                        }
+                                    }
+                                },
+                                enabled = idx < config.starterItems.lastIndex,
+                                modifier = Modifier.testTag("move_item_down_$idx")
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, "Move down", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = { editingItemIndex = idx },
+                                modifier = Modifier.testTag("edit_item_$idx")
+                            ) {
+                                Icon(Icons.Rounded.Edit, "Edit item", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    onConfigChange { cfg ->
+                                        cfg.copy(starterItems = cfg.starterItems.filterIndexed { i, _ -> i != idx })
+                                    }
+                                },
+                                modifier = Modifier.testTag("delete_item_$idx")
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, "Delete item", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

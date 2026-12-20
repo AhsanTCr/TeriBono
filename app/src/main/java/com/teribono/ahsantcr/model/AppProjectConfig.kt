@@ -589,7 +589,7 @@ data class AppProjectConfig(
     val enableAutoUpdater: Boolean = true,
     val enableForceUpdate: Boolean = false,
     val updateDialogTitle: String = "Update Available",
-    val enableOfflineBanner: Boolean = true,
+    val enableOfflineBanner: Boolean = false,
     val appLockPin: String = "",
     val ownerAdminPin: String = "1234",
     val promoBannerImage: String = "",
@@ -924,6 +924,14 @@ enum class InfoTopic(val title: String, val message: String) {
     REMOTE_CONFIG_URL(
         title = "Remote Notice URL",
         message = "Optional HTTPS JSON endpoint for remote announcements, banners, or maintenance notices."
+    ),
+    STARTER_PRESETS(
+        title = "Starter Presets",
+        message = "One-tap curated templates that pre-fill realistic starter items, matching colors, and optimal mode settings."
+    ),
+    NAVIGATION_MODE(
+        title = "Navigation",
+        message = "Choose Bottom Bar for multi-tab navigation or Single Screen for a focused one-page experience."
     );
 
     fun toDialogContent(): InfoDialogContent = InfoDialogContent(title = title, message = message)

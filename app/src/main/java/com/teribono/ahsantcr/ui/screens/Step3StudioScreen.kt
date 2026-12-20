@@ -1,16 +1,17 @@
 package com.teribono.ahsantcr.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,14 +26,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.teribono.ahsantcr.data.ReadyToLaunchPresets
+import com.teribono.ahsantcr.data.StarterPreset
 import com.teribono.ahsantcr.engine.SmartCommandParser
 import com.teribono.ahsantcr.model.*
-import com.teribono.ahsantcr.ui.components.ForgeCard
+import com.teribono.ahsantcr.ui.components.FieldLabelWithInfo
 import com.teribono.ahsantcr.ui.preview.LiveMiniPhoneSimulator
 import com.teribono.ahsantcr.ui.theme.ForgeEmerald
 import com.teribono.ahsantcr.ui.theme.SurfaceIndigoTint
@@ -51,200 +55,232 @@ private val QuickCommandSuggestions = listOf(
 fun Step3StudioScreen(
     config: AppProjectConfig,
     onConfigChange: ((AppProjectConfig) -> AppProjectConfig) -> Unit,
+    onAppNameChange: (String) -> Unit,
     onIconMonogramChange: (String) -> Unit,
+    onApplyStarterPreset: (StarterPreset) -> Unit,
     onInfoClick: (InfoTopic) -> Unit,
     onCustomInfoClick: (InfoDialogContent) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var inWorkspace by remember { mutableStateOf(false) }
+    var isProStudio by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(StudioEditorTab.DESIGN) }
+    var showModePickerSheet by remember { mutableStateOf(false) }
+    var appliedPresetBanner by remember { mutableStateOf<String?>(null) }
 
-    if (inWorkspace) {
-        BackHandler { inWorkspace = false }
-    }
-
-    AnimatedContent(
-        targetState = inWorkspace,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        modifier = modifier.fillMaxSize(),
-        label = "studio_mode_switch"
-    ) { showWorkspace ->
-        if (!showWorkspace) {
-            AppModeGalleryView(
-                selectedMode = config.appMode,
-                onModeSelected = { mode ->
-                    onConfigChange { it.copy(appMode = mode) }
-                    inWorkspace = true
-                },
-                onOpenCurrentWorkspace = { inWorkspace = true },
-                onCustomInfoClick = onCustomInfoClick
-            )
-        } else {
-            VisualStudioWorkspace(
-                config = config,
-                activeTab = activeTab,
-                onTabSelected = { activeTab = it },
-                onSwitchMode = { inWorkspace = false },
-                onConfigChange = onConfigChange,
-                onIconMonogramChange = onIconMonogramChange,
-                onInfoClick = onInfoClick
-            )
+    LaunchedEffect(appliedPresetBanner) {
+        if (appliedPresetBanner != null) {
+            delay(2400)
+            appliedPresetBanner = null
         }
     }
-}
 
-@Composable
-private fun AppModeGalleryView(
-    selectedMode: AppMode,
-    onModeSelected: (AppMode) -> Unit,
-    onOpenCurrentWorkspace: () -> Unit,
-    onCustomInfoClick: (InfoDialogContent) -> Unit
-) {
+    if (showModePickerSheet) {
+        AllModesPickerSheet(
+            selectedMode = config.appMode,
+            onSelectMode = { mode -> onConfigChange { it.copy(appMode = mode) } },
+            onCustomInfoClick = onCustomInfoClick,
+            onDismiss = { showModePickerSheet = false }
+        )
+    }
+
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Quick Build vs Pro Studio Segmented Toggle
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = SurfaceIndigoTint,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onOpenCurrentWorkspace)
-                .testTag("open_studio_workspace_banner")
+            shape = RoundedCornerShape(14.dp),
+            color = SurfaceSoftTint,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Pick a Mode to Customize",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Active: ${selectedMode.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onOpenCurrentWorkspace,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("open_workspace_button")
-                ) {
-                    Text("Edit Studio")
-                }
+                StudioSwitchPill(
+                    label = "Quick Build",
+                    selected = !isProStudio,
+                    testTag = "studio_mode_quick",
+                    onClick = { isProStudio = false },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioSwitchPill(
+                    label = "Pro Studio",
+                    selected = isProStudio,
+                    testTag = "studio_mode_pro",
+                    onClick = { isProStudio = true },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        ForgeCard {
-            AppModeCategory.entries.forEach { category ->
-                val modes = AppMode.entries.filter { it.category == category }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = category.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    modes.chunked(2).forEach { pair ->
+        // 6 One-Tap Ready-to-Launch Starter Presets
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FieldLabelWithInfo(
+                label = "Starter Presets",
+                infoTopic = InfoTopic.STARTER_PRESETS,
+                onInfoClick = onInfoClick
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ReadyToLaunchPresets.all.forEach { preset ->
+                    val isMatching = config.appMode == preset.appMode &&
+                        config.themePreset == preset.themePreset
+                    val dotColor = parseHexColor(preset.themePreset.primaryHex, MaterialTheme.colorScheme.primary)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isMatching) SurfaceIndigoTint else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (isMatching) 1.5.dp else 1.dp,
+                            if (isMatching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .widthIn(min = 136.dp)
+                            .heightIn(min = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                onApplyStarterPreset(preset)
+                                appliedPresetBanner = "Loaded ${preset.title} starter"
+                            }
+                            .testTag("starter_preset_${preset.id}")
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            pair.forEach { mode ->
-                                ModeGalleryCard(
-                                    mode = mode,
-                                    selected = selectedMode == mode,
-                                    onSelect = { onModeSelected(mode) },
-                                    onInfoClick = {
-                                        onCustomInfoClick(InfoDialogContent(mode.label, mode.description))
-                                    },
-                                    modifier = Modifier.weight(1f)
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = preset.iconSymbol.toImageVector(),
+                                    contentDescription = preset.title,
+                                    tint = dotColor,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            Column {
+                                Text(
+                                    text = preset.title,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            AnimatedVisibility(visible = appliedPresetBanner != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceMintTint,
+                    border = BorderStroke(1.dp, ForgeEmerald.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("starter_preset_feedback")
+                ) {
+                    Text(
+                        text = appliedPresetBanner.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ForgeEmerald,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
+
+        // Live Mini Phone Simulator
+        LiveMiniPhoneSimulator(config = config)
+
+        AnimatedContent(
+            targetState = isProStudio,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "quick_vs_pro_studio"
+        ) { proMode ->
+            if (!proMode) {
+                StudioQuickBuildSection(
+                    config = config,
+                    onConfigChange = onConfigChange,
+                    onAppNameChange = onAppNameChange,
+                    onIconMonogramChange = onIconMonogramChange,
+                    onOpenModePicker = { showModePickerSheet = true },
+                    onInfoClick = onInfoClick
+                )
+            } else {
+                ProStudioSection(
+                    config = config,
+                    activeTab = activeTab,
+                    onTabSelected = { activeTab = it },
+                    onOpenModePicker = { showModePickerSheet = true },
+                    onConfigChange = onConfigChange,
+                    onIconMonogramChange = onIconMonogramChange,
+                    onInfoClick = onInfoClick
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun ModeGalleryCard(
-    mode: AppMode,
+private fun StudioSwitchPill(
+    label: String,
     selected: Boolean,
-    onSelect: () -> Unit,
-    onInfoClick: () -> Unit,
+    testTag: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) SurfaceIndigoTint else SurfaceSoftTint,
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+        shadowElevation = if (selected) 1.dp else 0.dp,
         modifier = modifier
-            .heightIn(min = 54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onSelect)
-            .testTag("mode_card_${mode.name.lowercase()}")
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = mode.toRoundedIcon(),
-                contentDescription = mode.label,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+        Box(contentAlignment = Alignment.Center) {
             Text(
-                text = mode.label,
+                text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
-            IconButton(
-                onClick = onInfoClick,
-                modifier = Modifier.testTag("info_mode_${mode.name.lowercase()}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = "${mode.label} info",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun VisualStudioWorkspace(
+private fun ProStudioSection(
     config: AppProjectConfig,
     activeTab: StudioEditorTab,
     onTabSelected: (StudioEditorTab) -> Unit,
-    onSwitchMode: () -> Unit,
+    onOpenModePicker: () -> Unit,
     onConfigChange: ((AppProjectConfig) -> AppProjectConfig) -> Unit,
     onIconMonogramChange: (String) -> Unit,
     onInfoClick: (InfoTopic) -> Unit
@@ -270,13 +306,8 @@ private fun VisualStudioWorkspace(
         feedbackMessage = result.summary
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Mode Header Pill
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Active Mode Pill + Switch Mode
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -301,19 +332,16 @@ private fun VisualStudioWorkspace(
                 }
             }
             TextButton(
-                onClick = onSwitchMode,
+                onClick = onOpenModePicker,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("switch_mode_button")
             ) {
                 Icon(Icons.Rounded.GridView, null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Switch Mode")
+                Text("All 20 Modes")
             }
         }
-
-        // Pinned Top Live Mini Phone Simulator
-        LiveMiniPhoneSimulator(config = config)
 
         // Smart Command Bar + Suggestion Chips
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -450,7 +478,5 @@ private fun VisualStudioWorkspace(
                 StudioEditorTab.SECURITY -> StudioSystemSecurityTab(config, onConfigChange, onInfoClick)
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }

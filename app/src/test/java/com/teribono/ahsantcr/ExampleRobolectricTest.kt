@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import androidx.test.core.app.ApplicationProvider
 import android.util.Base64
 import com.teribono.ahsantcr.data.AppProjectConfigJson
+import com.teribono.ahsantcr.data.SecurePrefsRepository
+import com.teribono.ahsantcr.github.GitHubApiException
 import com.teribono.ahsantcr.model.AppMode
 import com.teribono.ahsantcr.model.AppProjectConfig
 import com.teribono.ahsantcr.model.CurrencySymbol
@@ -15,6 +17,7 @@ import com.teribono.ahsantcr.model.IconType
 import com.teribono.ahsantcr.model.ModeExtraKeys
 import com.teribono.ahsantcr.model.ThemePreset
 import com.teribono.ahsantcr.model.UiSkin
+import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.utils.KeystoreGenerator
 import com.teribono.ahsantcr.utils.LauncherIconGenerator
@@ -241,7 +244,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `generateRepositoryFromTemplate targets template owner and sets body owner to authenticated user`() {
+    fun `generateRepositoryFromTemplate targets template owner and sets body owner to authenticated user`() = runBlocking {
         var capturedUrl = ""
         var capturedMethod = ""
         var capturedBody = ""
@@ -270,7 +273,8 @@ class ExampleRobolectricTest {
             templateRepoName = "SupinoRatcher",
             targetOwner = "otheruser",
             newRepoName = "my-new-app",
-            isPrivateRepo = true
+            isPrivateRepo = true,
+            cooldownDelayMs = 1L
         )
 
         assertEquals("POST", capturedMethod)
@@ -280,5 +284,226 @@ class ExampleRobolectricTest {
         assertEquals("my-new-app", payload.getString("name"))
         assertTrue(payload.getBoolean("private"))
         assertEquals("https://github.com/otheruser/my-new-app", htmlUrl)
+    }
+
+    @Test
+    fun `generateRepositoryFromTemplate retries up to 2 times on HTTP 422 too quickly cooldown`() = runBlocking {
+        var attempts = 0
+        val statuses = mutableListOf<String>()
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                attempts++
+                val isSuccess = attempts == 3
+                val code = if (isSuccess) 201 else 422
+                val body = if (isSuccess) {
+                    """{"html_url":"https://github.com/otheruser/cooldown-app"}"""
+                } else {
+                    """{"message":"Could not clone: was submitted too quickly."}"""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message(if (isSuccess) "Created" else "Unprocessable Entity")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val engine = GitHubEngine(mockClient)
+        val htmlUrl = engine.generateRepositoryFromTemplate(
+            githubToken = "ghp_test123",
+            templateOwner = "ahsantcr",
+            templateRepoName = "SupinoRatcher",
+            targetOwner = "otheruser",
+            newRepoName = "cooldown-app",
+            isPrivateRepo = false,
+            cooldownDelayMs = 1L,
+            onStatus = { statuses.add(it) }
+        )
+
+        assertEquals(3, attempts)
+        assertEquals("https://github.com/otheruser/cooldown-app", htmlUrl)
+        assertEquals(2, statuses.count { it == "GitHub cooldown, retrying in 12s..." })
+    }
+
+    @Test
+    fun `generateRepositoryFromTemplate fails cleanly after exhausting HTTP 422 cooldown retries`() = runBlocking {
+        var attempts = 0
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                attempts++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(422)
+                    .message("Unprocessable Entity")
+                    .body("""{"message":"Could not clone: was submitted too quickly."}""".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val engine = GitHubEngine(mockClient)
+        var thrown: GitHubApiException? = null
+        try {
+            engine.generateRepositoryFromTemplate(
+                githubToken = "ghp_test123",
+                templateOwner = "ahsantcr",
+                templateRepoName = "SupinoRatcher",
+                targetOwner = "otheruser",
+                newRepoName = "cooldown-fail",
+                isPrivateRepo = false,
+                cooldownDelayMs = 1L
+            )
+        } catch (e: GitHubApiException) {
+            thrown = e
+        }
+
+        assertEquals(3, attempts)
+        assertNotNull(thrown)
+        assertEquals(422, thrown!!.httpStatusCode)
+    }
+
+    @Test
+    fun `SecurePrefsRepository persists draft config and step across restarts and clears on reset`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo1 = SecurePrefsRepository(context)
+        repo1.clearDraft()
+
+        val customConfig = AppProjectConfig(
+            appName = "NoorDaily",
+            packageName = "com.acme.noordaily",
+            repoName = "noor-daily",
+            appMode = AppMode.ISLAMIC_TOOLKIT,
+            enableOfflineBanner = false
+        )
+        repo1.saveDraftConfig(customConfig)
+        repo1.saveDraftStep(WizardStep.STUDIO)
+
+        // Simulate app restart with a fresh repository instance
+        val repo2 = SecurePrefsRepository(context)
+        val loadedConfig = repo2.loadDraftConfig()
+        val loadedStep = repo2.loadDraftStep()
+
+        assertEquals("NoorDaily", loadedConfig.appName)
+        assertEquals("com.acme.noordaily", loadedConfig.packageName)
+        assertEquals(AppMode.ISLAMIC_TOOLKIT, loadedConfig.appMode)
+        assertEquals(WizardStep.STUDIO, loadedStep)
+
+        repo2.clearDraft()
+        val repo3 = SecurePrefsRepository(context)
+        assertEquals(WizardStep.GITHUB_SETUP, repo3.loadDraftStep())
+        assertEquals(AppProjectConfig().appName, repo3.loadDraftConfig().appName)
+    }
+
+    @Test
+    fun `pushSingleTreeCommit replaces README with bespoke markdown and deletes template docs`() = runBlocking {
+        var capturedTreePayload: JSONObject? = null
+        val ktContentBase64 = Base64.encodeToString(
+            "package com.template.app\nconst val NAME = \"{{APP_NAME}}\"".toByteArray(Charsets.UTF_8),
+            Base64.NO_WRAP
+        )
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                val method = req.method
+                val bodyStr = when {
+                    method == "GET" && url == "https://api.github.com/repos/otheruser/shopflow-app" ->
+                        """{"default_branch":"main"}"""
+                    method == "GET" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/ref/heads/main" ->
+                        """{"object":{"sha":"parent_commit_sha"}}"""
+                    method == "GET" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/commits/parent_commit_sha" ->
+                        """{"tree":{"sha":"base_tree_sha"}}"""
+                    method == "GET" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/trees/base_tree_sha?recursive=1" ->
+                        """
+                        {
+                          "tree": [
+                            {"path":"README.md","type":"blob","sha":"readme_sha"},
+                            {"path":"PLAN.md","type":"blob","sha":"plan_sha"},
+                            {"path":"NOTES.md","type":"blob","sha":"notes_sha"},
+                            {"path":"docs/GUIDE.md","type":"blob","sha":"guide_sha"},
+                            {"path":"app/src/main/java/com/template/app/Config.kt","type":"blob","sha":"config_kt_sha"}
+                          ]
+                        }
+                        """.trimIndent()
+                    method == "GET" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/blobs/config_kt_sha" ->
+                        """{"encoding":"base64","content":"$ktContentBase64"}"""
+                    method == "POST" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/blobs" ->
+                        """{"sha":"icon_blob_sha"}"""
+                    method == "POST" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/trees" -> {
+                        val buffer = Buffer()
+                        req.body?.writeTo(buffer)
+                        capturedTreePayload = JSONObject(buffer.readUtf8())
+                        """{"sha":"new_tree_sha"}"""
+                    }
+                    method == "POST" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/commits" ->
+                        """{"sha":"new_commit_sha"}"""
+                    method == "PATCH" && url == "https://api.github.com/repos/otheruser/shopflow-app/git/refs/heads/main" ->
+                        """{"ref":"refs/heads/main"}"""
+                    else -> error("Unexpected request: $method $url")
+                }
+
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(bodyStr.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val engine = GitHubEngine(mockClient)
+        val config = AppProjectConfig(
+            appName = "ShopFlow",
+            packageName = "com.acme.shopflow",
+            repoName = "shopflow-app",
+            versionName = "2.1.0",
+            appMode = AppMode.CATALOG_STORE,
+            brandTagline = "Curated retail storefront",
+            developerName = "Acme Mobile"
+        )
+
+        val commitSha = engine.pushSingleTreeCommit(
+            githubToken = "ghp_test123",
+            githubOwner = "otheruser",
+            newRepoName = "shopflow-app",
+            config = config,
+            onProgress = {}
+        )
+
+        assertEquals("new_commit_sha", commitSha)
+        val tree = capturedTreePayload!!.getJSONArray("tree")
+        val entriesByPath = mutableMapOf<String, JSONObject>()
+        for (i in 0 until tree.length()) {
+            val obj = tree.getJSONObject(i)
+            val path = obj.getString("path")
+            assertTrue("Duplicate tree entry for $path", !entriesByPath.containsKey(path))
+            entriesByPath[path] = obj
+        }
+
+        // README.md overwritten with bespoke Markdown and zero template/builder branding
+        val readmeEntry = entriesByPath["README.md"]!!
+        val readmeContent = readmeEntry.getString("content")
+        assertTrue(readmeContent.contains("ShopFlow"))
+        assertTrue(readmeContent.contains("Curated retail storefront"))
+        assertTrue(readmeContent.contains("Catalog"))
+        assertTrue(readmeContent.contains("2.1.0"))
+        assertTrue(readmeContent.contains("Acme Mobile"))
+        assertTrue(!readmeContent.contains("SupinoRatcher", ignoreCase = true))
+        assertTrue(!readmeContent.contains("TeriBono", ignoreCase = true))
+
+        // Template-only docs marked with sha = null
+        listOf("PLAN.md", "NOTES.md", "docs/GUIDE.md").forEach { docPath ->
+            val docEntry = entriesByPath[docPath]
+            assertNotNull("Missing delete entry for $docPath", docEntry)
+            assertTrue("Expected sha = null for $docPath", docEntry!!.isNull("sha"))
+        }
+
+        // Source file still relocated cleanly
+        assertNotNull(entriesByPath["app/src/main/java/com/acme/shopflow/Config.kt"])
+        assertTrue(entriesByPath["app/src/main/java/com/template/app/Config.kt"]!!.isNull("sha"))
     }
 }

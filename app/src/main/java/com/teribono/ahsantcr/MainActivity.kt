@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -82,11 +83,52 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     val latestUpdate by viewModel.latestUpdate.collectAsStateWithLifecycle()
 
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
 
-    if (!isShowingBuildProgress && currentStep != WizardStep.GITHUB_SETUP) {
+    val hasOverlayOpen = showHistorySheet || showResetConfirm || activeInfoContent != null || availableUpdate != null
+    if (!isShowingBuildProgress && !hasOverlayOpen && currentStep != WizardStep.GITHUB_SETUP) {
         BackHandler {
             viewModel.previousStep()
         }
+    }
+
+    if (showResetConfirm) {
+        BackHandler { showResetConfirm = false }
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Reset Project?") },
+            text = {
+                Text(
+                    text = "Clear your current app configuration draft and start fresh. Your saved GitHub token stays intact.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        viewModel.resetDraft()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_reset_draft_button")
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showHistorySheet) {
@@ -109,6 +151,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     }
 
     activeInfoContent?.let { content ->
+        BackHandler { viewModel.dismissInfo() }
         InfoPopupDialog(
             content = content,
             onDismiss = viewModel::dismissInfo
@@ -116,6 +159,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     }
 
     availableUpdate?.let { update ->
+        BackHandler { viewModel.dismissUpdateDialog() }
         AutoUpdateDialog(
             updateInfo = update,
             onDismiss = viewModel::dismissUpdateDialog
@@ -292,6 +336,22 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                             )
                         }
 
+                        TextButton(
+                            onClick = { showResetConfirm = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("reset_draft_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.RestartAlt,
+                                contentDescription = "Reset",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Reset", style = MaterialTheme.typography.labelMedium)
+                        }
+
                         IconButton(
                             onClick = {
                                 viewModel.resetDeleteRepoState()
@@ -398,7 +458,9 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                         WizardStep.STUDIO -> Step3StudioScreen(
                             config = config,
                             onConfigChange = viewModel::updateConfig,
+                            onAppNameChange = viewModel::updateAppName,
                             onIconMonogramChange = viewModel::updateIconMonogram,
+                            onApplyStarterPreset = viewModel::applyStarterPreset,
                             onInfoClick = viewModel::showInfo,
                             onCustomInfoClick = viewModel::showCustomInfo
                         )

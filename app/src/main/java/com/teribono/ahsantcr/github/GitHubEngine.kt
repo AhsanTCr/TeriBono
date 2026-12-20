@@ -287,7 +287,8 @@ class GitHubEngine(
             templateRepoName = templateRepoName,
             targetOwner = authenticatedUserLogin,
             newRepoName = newRepoName,
-            isPrivateRepo = config.isPrivateRepo
+            isPrivateRepo = config.isPrivateRepo,
+            onStatus = { status -> onPhaseUpdate(BuildPhase.CREATING_REPO, status) }
         )
         // Wait 3.5 seconds so GitHub finishes initializing template files
         delay(3500)
@@ -338,13 +339,15 @@ class GitHubEngine(
         )
     }
 
-    internal fun generateRepositoryFromTemplate(
+    internal suspend fun generateRepositoryFromTemplate(
         githubToken: String,
         templateOwner: String,
         templateRepoName: String,
         targetOwner: String,
         newRepoName: String,
-        isPrivateRepo: Boolean
+        isPrivateRepo: Boolean,
+        cooldownDelayMs: Long = 12_000L,
+        onStatus: (String) -> Unit = {}
     ): String {
         val payload = JSONObject().apply {
             put("owner", targetOwner)
@@ -352,30 +355,51 @@ class GitHubEngine(
             put("private", isPrivateRepo)
             put("include_all_branches", false)
         }
-        val request = authorizedRequest(
-            githubToken,
-            "$API_BASE/repos/${encodePathSegment(templateOwner)}/${encodePathSegment(templateRepoName)}/generate"
-        )
-            .post(payload.toString().toRequestBody(jsonMediaType))
-            .build()
+        val url = "$API_BASE/repos/${encodePathSegment(templateOwner)}/${encodePathSegment(templateRepoName)}/generate"
 
-        client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (response.isSuccessful) {
-                val htmlUrl = if (body.isNotBlank()) {
-                    runCatching { JSONObject(body).optString("html_url") }.getOrNull().orEmpty()
-                } else {
-                    ""
+        val maxRetries = 2
+        for (attempt in 0..maxRetries) {
+            val request = authorizedRequest(githubToken, url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            var shouldRetryCooldown = false
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    val htmlUrl = if (body.isNotBlank()) {
+                        runCatching { JSONObject(body).optString("html_url") }.getOrNull().orEmpty()
+                    } else {
+                        ""
+                    }
+                    return htmlUrl.ifBlank { "https://github.com/$targetOwner/$newRepoName" }
                 }
-                return htmlUrl.ifBlank { "https://github.com/$targetOwner/$newRepoName" }
+
+                val isTooQuickly = response.code == 422 && body.contains("too quickly", ignoreCase = true)
+                if (isTooQuickly && attempt < maxRetries) {
+                    shouldRetryCooldown = true
+                } else {
+                    throw GitHubApiException(
+                        stage = BuildPhase.CREATING_REPO,
+                        shortMessage = friendlyHttpMessage(response.code, "Template generation failed", body),
+                        httpStatusCode = response.code,
+                        rawResponse = body.ifBlank { response.message }
+                    )
+                }
             }
-            throw GitHubApiException(
-                stage = BuildPhase.CREATING_REPO,
-                shortMessage = friendlyHttpMessage(response.code, "Template generation failed", body),
-                httpStatusCode = response.code,
-                rawResponse = body.ifBlank { response.message }
-            )
+
+            if (shouldRetryCooldown) {
+                onStatus("GitHub cooldown, retrying in 12s...")
+                delay(cooldownDelayMs)
+                onStatus("Generating $targetOwner/$newRepoName")
+            }
         }
+
+        throw GitHubApiException(
+            stage = BuildPhase.CREATING_REPO,
+            shortMessage = "Template generation failed after cooldown retries.",
+            httpStatusCode = 422
+        )
     }
 
     private suspend fun injectReleaseSigningSecrets(
@@ -466,7 +490,7 @@ class GitHubEngine(
         }
     }
 
-    private suspend fun pushSingleTreeCommit(
+    internal suspend fun pushSingleTreeCommit(
         githubToken: String,
         githubOwner: String,
         newRepoName: String,
@@ -478,7 +502,9 @@ class GitHubEngine(
         val baseTreeSha = fetchCommitTreeSha(githubToken, githubOwner, newRepoName, parentCommitSha)
         val blobs = fetchTreeBlobs(githubToken, githubOwner, newRepoName, baseTreeSha)
 
-        val editableBlobs = blobs.filter { (path, _) -> isEditableTemplateFile(path) }
+        val editableBlobs = blobs.filter { (path, _) ->
+            isEditableTemplateFile(path) && !isReadmePath(path) && !isTemplateDocToDelete(path)
+        }
         val newPkgPath = config.packageName.trim().replace('.', '/')
         val treeEntries = JSONArray()
 
@@ -566,6 +592,24 @@ class GitHubEngine(
                 })
             }
         }
+
+        // Overwrite README.md with a bespoke app README and remove template-only documentation files
+        blobs.forEach { (path, _) ->
+            if ((isReadmePath(path) && path != "README.md") || isTemplateDocToDelete(path)) {
+                treeEntries.put(JSONObject().apply {
+                    put("path", path)
+                    put("mode", "100644")
+                    put("type", "blob")
+                    put("sha", JSONObject.NULL)
+                })
+            }
+        }
+        treeEntries.put(JSONObject().apply {
+            put("path", "README.md")
+            put("mode", "100644")
+            put("type", "blob")
+            put("content", buildCustomReadme(config, githubOwner))
+        })
 
         if (treeEntries.length() == 0) {
             return parentCommitSha
@@ -1116,6 +1160,62 @@ class GitHubEngine(
         return parts[0] to parts[1]
     }
 
+    internal fun buildCustomReadme(
+        config: AppProjectConfig,
+        githubOwner: String
+    ): String {
+        val appName = config.appName.trim().ifBlank { "Android App" }
+        val tagline = config.brandTagline.trim()
+            .ifBlank { "Modern Android application built with Kotlin and Jetpack Compose." }
+        val modeLabel = config.appMode.label
+        val modeCode = config.appMode.name
+        val versionName = config.versionName.trim().ifBlank { "1.0.0" }
+        val developerName = config.developerName.trim()
+            .ifBlank { githubOwner.trim().ifBlank { "App Developer" } }
+        val packageName = config.packageName.trim()
+
+        return buildString {
+            appendLine("# $appName")
+            appendLine()
+            appendLine(tagline)
+            appendLine()
+            appendLine("## App Details")
+            appendLine()
+            appendLine("- **App Mode:** $modeLabel (`$modeCode`)")
+            appendLine("- **Version:** $versionName")
+            if (packageName.isNotBlank()) {
+                appendLine("- **Package ID:** `$packageName`")
+            }
+            appendLine("- **Developer:** $developerName")
+            config.contactEmail.trim().takeIf { it.isNotBlank() }?.let {
+                appendLine("- **Contact:** $it")
+            }
+            config.socialUrl.trim().takeIf { it.isNotBlank() }?.let {
+                appendLine("- **Website:** $it")
+            }
+            config.privacyUrl.trim().takeIf { it.isNotBlank() }?.let {
+                appendLine("- **Privacy Policy:** $it")
+            }
+            appendLine()
+            appendLine("## Build")
+            appendLine()
+            appendLine("Automated Android release APKs are built via GitHub Actions on push to the default branch.")
+        }.trimEnd() + "\n"
+    }
+
+    internal fun isReadmePath(path: String): Boolean =
+        path.trim().replace('\\', '/').equals("README.md", ignoreCase = true)
+
+    internal fun isTemplateDocToDelete(path: String): Boolean {
+        val normalized = path.trim().replace('\\', '/')
+        if (isReadmePath(normalized)) return false
+        val lower = normalized.lowercase()
+        val fileName = lower.substringAfterLast('/')
+        if (fileName in TEMPLATE_DOC_FILENAMES) return true
+        if (lower.startsWith("docs/") && lower.endsWith(".md")) return true
+        return false
+    }
+
     private fun isEditableTemplateFile(path: String): Boolean {
         val lower = path.lowercase()
         return lower.endsWith(".kt") ||
@@ -1172,6 +1272,26 @@ class GitHubEngine(
         private val SOURCE_PREFIXES = listOf(
             "app/src/main/java/{{PACKAGE_PATH}}/",
             "app/src/main/java/com/template/app/"
+        )
+        private val TEMPLATE_DOC_FILENAMES = setOf(
+            "plan.md",
+            "notes.md",
+            "todo.md",
+            "roadmap.md",
+            "template.md",
+            "setup.md",
+            "instructions.md",
+            "spec.md",
+            "docs.md",
+            "guide.md",
+            "architecture.md",
+            "changelog.md",
+            "agents.md",
+            "claude.md",
+            "gemini.md",
+            "plan.txt",
+            "notes.txt",
+            "todo.txt"
         )
 
         fun resolveTemplateSlug(templateRepo: String): String {

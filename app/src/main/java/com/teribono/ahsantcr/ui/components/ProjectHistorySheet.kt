@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,6 +73,14 @@ fun ProjectHistorySheet(
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var backupMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    BackHandler {
+        when {
+            showImportDialog -> showImportDialog = false
+            pendingDeleteProject != null -> pendingDeleteProject = null
+            else -> onDismiss()
+        }
+    }
 
     fun copyToClipboard(label: String, payload: String, notice: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

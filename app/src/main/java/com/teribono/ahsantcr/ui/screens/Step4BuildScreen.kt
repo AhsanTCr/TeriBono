@@ -235,7 +235,7 @@ fun Step4BuildScreen(
 
         Button(
             onClick = onStartBuild,
-            enabled = readyToBuild,
+            enabled = readyToBuild && !buildProgress.isBuilding,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()

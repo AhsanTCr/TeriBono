@@ -3,6 +3,8 @@ package com.teribono.ahsantcr.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -75,11 +78,47 @@ fun Step1GitHubScreen(
     ) {
         ForgeCard {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FieldLabelWithInfo(
-                    label = "Token",
-                    infoTopic = InfoTopic.GITHUB_TOKEN,
-                    onInfoClick = onInfoClick
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Token",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = { onInfoClick(InfoTopic.GITHUB_TOKEN) },
+                        modifier = Modifier.testTag("info_github_token")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Token info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = {
+                            val tokenUri = Uri.parse(
+                                "https://github.com/settings/tokens/new?scopes=repo,workflow&description=TeriBono+App+Builder"
+                            )
+                            context.startActivity(Intent(Intent.ACTION_VIEW, tokenUri))
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("get_github_token_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Get Token")
+                    }
+                }
                 ForgeTextField(
                     value = credentials.token,
                     onValueChange = { value -> onCredentialsChange { it.copy(token = value) } },

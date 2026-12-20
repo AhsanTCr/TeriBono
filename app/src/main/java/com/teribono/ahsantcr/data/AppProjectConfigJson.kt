@@ -330,7 +330,7 @@ object AppProjectConfigJson {
             },
             updateDialogTitle = obj.optString("updateDialogTitle", "Update Available")
                 .ifBlank { "Update Available" },
-            enableOfflineBanner = obj.optBoolean("enableOfflineBanner", true),
+            enableOfflineBanner = obj.optBoolean("enableOfflineBanner", false),
             appLockPin = obj.optString("appLockPin").filter { it.isDigit() }.take(4),
             ownerAdminPin = obj.optString("ownerAdminPin", "1234").filter { it.isDigit() }.take(4)
                 .ifBlank { "1234" },
