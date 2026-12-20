@@ -32,11 +32,24 @@ class TeriBonoUnitTest {
         assertTrue(IconSymbol.entries.contains(IconSymbol.ROCKET))
         assertTrue(IconSymbol.entries.contains(IconSymbol.FLAME))
         assertEquals(AppMode.DASHBOARD, defaults.appMode)
-        assertEquals("ahsantcr", creds.username)
-        assertEquals("SupinoRatcher", creds.templateRepo)
+        assertEquals("", creds.username)
+        assertEquals("ahsantcr/SupinoRatcher", creds.templateRepo)
         assertEquals("app123456", creds.storePassword)
         assertEquals("releasekey", creds.keyAlias)
         assertEquals("ahsantcr/TeriBono", BuildConfig.GITHUB_REPO)
+        assertFalse(creds.hasRequiredFields)
+    }
+
+    @Test
+    fun gitHubEngine_resolvesTemplateSlugWithoutUsingEndUserAccount() {
+        assertEquals("ahsantcr/SupinoRatcher", GitHubEngine.resolveTemplateSlug(""))
+        assertEquals("ahsantcr/SupinoRatcher", GitHubEngine.resolveTemplateSlug("   "))
+        assertEquals("ahsantcr/SupinoRatcher", GitHubEngine.resolveTemplateSlug("SupinoRatcher"))
+        assertEquals("otherorg/custom-template", GitHubEngine.resolveTemplateSlug("otherorg/custom-template"))
+        assertEquals(
+            "otherorg/custom-template",
+            GitHubEngine.resolveTemplateSlug("https://github.com/otherorg/custom-template.git")
+        )
     }
 
     @Test

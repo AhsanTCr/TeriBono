@@ -137,11 +137,20 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val result = gitHubEngine.verifyConnection(
                 token = creds.token,
-                githubOwner = creds.username,
                 templateRepo = creds.templateRepo
             )
             _connectionState.value = result.fold(
-                onSuccess = { msg -> ConnectionCheckState.Success(msg) },
+                onSuccess = { verified ->
+                    _credentials.update { current ->
+                        val updated = current.copy(
+                            username = verified.login,
+                            templateRepo = verified.templateSlug
+                        )
+                        prefsRepository.saveCredentials(updated)
+                        updated
+                    }
+                    ConnectionCheckState.Success(verified.message)
+                },
                 onFailure = { err -> ConnectionCheckState.Error(err.message ?: "Connection failed") }
             )
         }
@@ -508,9 +517,19 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
                             state.copy(steps = updatedSteps)
                         }
                     },
-                    onCommitReady = { repoHtmlUrl, actionsUrl, commitSha ->
+                    onUserResolved = { resolvedLogin ->
+                        _credentials.update { current ->
+                            if (current.username == resolvedLogin) current
+                            else {
+                                val updated = current.copy(username = resolvedLogin)
+                                prefsRepository.saveCredentials(updated)
+                                updated
+                            }
+                        }
+                    },
+                    onCommitReady = { resolvedOwner, repoHtmlUrl, actionsUrl, commitSha ->
                         val snap = ActiveBuildSnapshot(
-                            owner = owner,
+                            owner = resolvedOwner,
                             repoName = repo,
                             repoHtmlUrl = repoHtmlUrl,
                             actionsUrl = actionsUrl,

@@ -22,9 +22,16 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class BuildOutcome(
+    val owner: String,
     val repoHtmlUrl: String,
     val actionsUrl: String,
     val apkDownloadUrl: String
+)
+
+data class ConnectionVerificationResult(
+    val login: String,
+    val templateSlug: String,
+    val message: String
 )
 
 class GitHubApiException(
@@ -52,46 +59,64 @@ class GitHubEngine(
 
     suspend fun verifyConnection(
         token: String,
-        githubOwner: String,
         templateRepo: String
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<ConnectionVerificationResult> = withContext(Dispatchers.IO) {
         val cleanToken = sanitizeToken(token)
-        val cleanOwner = githubOwner.trim()
-        val cleanTemplate = templateRepo.trim()
-
         if (cleanToken.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Enter GitHub token first."))
         }
-        if (cleanTemplate.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Enter template repo first."))
-        }
-        val slug = resolveTemplateSlug(cleanOwner, cleanTemplate)
-        if (!slug.contains("/") || slug.startsWith("/")) {
-            return@withContext Result.failure(IllegalArgumentException("Enter GitHub username or owner/repo."))
-        }
+        val slug = resolveTemplateSlug(templateRepo)
 
         runCatching {
-            val req = authorizedRequest(cleanToken, "$API_BASE/repos/$slug").get().build()
-            client.newCall(req).execute().use { response ->
+            val login = fetchAuthenticatedUserLogin(cleanToken)
+            val templateReq = authorizedRequest(cleanToken, "$API_BASE/repos/$slug").get().build()
+            client.newCall(templateReq).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (response.isSuccessful) {
-                    val json = JSONObject(body)
-                    val fullName = json.optString("full_name", slug)
-                    val isTemplate = json.optBoolean("is_template", false)
-                    if (isTemplate) {
-                        "Connected • $fullName"
-                    } else {
-                        "Connected • $fullName (not marked as template)"
-                    }
-                } else {
+                if (!response.isSuccessful) {
                     val apiMsg = extractGitHubMessage(body)
                     val msg = when (response.code) {
                         401 -> "HTTP 401: Bad credentials. Paste a valid ghp_ or github_pat_ token."
+                        404 -> "Master template '$slug' not found (HTTP 404)."
                         else -> if (apiMsg.isNotBlank()) "HTTP ${response.code}: $apiMsg" else "HTTP ${response.code}"
                     }
                     throw IllegalStateException(msg)
                 }
             }
+            ConnectionVerificationResult(
+                login = login,
+                templateSlug = slug,
+                message = "Connected as @$login"
+            )
+        }
+    }
+
+    private fun fetchAuthenticatedUserLogin(cleanToken: String): String {
+        val req = authorizedRequest(cleanToken, "$API_BASE/user").get().build()
+        client.newCall(req).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful || body.isBlank()) {
+                val apiMsg = extractGitHubMessage(body)
+                val msg = when (response.code) {
+                    401 -> "HTTP 401: Bad credentials. Paste a valid ghp_ or github_pat_ token."
+                    else -> if (apiMsg.isNotBlank()) "HTTP ${response.code}: $apiMsg" else "Failed to verify GitHub user (HTTP ${response.code})."
+                }
+                throw GitHubApiException(
+                    stage = BuildPhase.CREATING_REPO,
+                    shortMessage = msg,
+                    httpStatusCode = response.code,
+                    rawResponse = body.ifBlank { response.message }
+                )
+            }
+            val login = JSONObject(body).optString("login").trim()
+            if (login.isBlank()) {
+                throw GitHubApiException(
+                    stage = BuildPhase.CREATING_REPO,
+                    shortMessage = "GitHub token did not return a user login.",
+                    httpStatusCode = response.code,
+                    rawResponse = body
+                )
+            }
+            return login
         }
     }
 
@@ -140,25 +165,24 @@ class GitHubEngine(
         repoName: String
     ): RepoAvailabilityState = withContext(Dispatchers.IO) {
         val cleanToken = sanitizeToken(token)
-        val cleanOwner = owner.trim()
         val cleanRepo = repoName.trim()
 
         if (cleanToken.isBlank()) {
             return@withContext RepoAvailabilityState.Error("Enter GitHub token first.")
         }
-        if (cleanOwner.isBlank() || cleanRepo.isBlank() ||
-            !REPO_SEGMENT_REGEX.matches(cleanOwner) || !REPO_SEGMENT_REGEX.matches(cleanRepo)
-        ) {
-            return@withContext RepoAvailabilityState.Error("Invalid owner or repo name.")
+        if (cleanRepo.isBlank() || !REPO_SEGMENT_REGEX.matches(cleanRepo)) {
+            return@withContext RepoAvailabilityState.Error("Invalid repo name.")
         }
 
         runCatching {
-            val url = "$API_BASE/repos/${encodePathSegment(cleanOwner)}/${encodePathSegment(cleanRepo)}"
+            val targetOwner = fetchAuthenticatedUserLogin(cleanToken)
+                .ifBlank { owner.trim() }
+            val url = "$API_BASE/repos/${encodePathSegment(targetOwner)}/${encodePathSegment(cleanRepo)}"
             val req = authorizedRequest(cleanToken, url).get().build()
             client.newCall(req).execute().use { response ->
                 when (response.code) {
-                    404 -> RepoAvailabilityState.Available("$cleanOwner/$cleanRepo is available")
-                    in 200..299 -> RepoAvailabilityState.Taken("$cleanOwner/$cleanRepo already exists")
+                    404 -> RepoAvailabilityState.Available("$targetOwner/$cleanRepo is available")
+                    in 200..299 -> RepoAvailabilityState.Taken("$targetOwner/$cleanRepo already exists")
                     401 -> RepoAvailabilityState.Error("Invalid GitHub token (HTTP 401).")
                     else -> RepoAvailabilityState.Error("Check failed (HTTP ${response.code}).")
                 }
@@ -222,6 +246,7 @@ class GitHubEngine(
             onJobsUpdate = onJobsUpdate
         )
         BuildOutcome(
+            owner = owner.trim(),
             repoHtmlUrl = repoHtmlUrl,
             actionsUrl = actionsUrl,
             apkDownloadUrl = apkDownloadUrl
@@ -232,34 +257,34 @@ class GitHubEngine(
         credentials: GitHubCredentials,
         config: AppProjectConfig,
         onPhaseUpdate: (BuildPhase, String) -> Unit,
-        onCommitReady: (repoHtmlUrl: String, actionsUrl: String, commitSha: String) -> Unit = { _, _, _ -> },
+        onUserResolved: (String) -> Unit = {},
+        onCommitReady: (owner: String, repoHtmlUrl: String, actionsUrl: String, commitSha: String) -> Unit = { _, _, _, _ -> },
         onRunDiscovered: (Long) -> Unit = {},
         onJobsUpdate: (List<ActionsJobInfo>) -> Unit = {}
     ): BuildOutcome = withContext(Dispatchers.IO) {
         val githubToken = sanitizeToken(credentials.token)
-        val githubOwner = credentials.username.trim()
         val newRepoName = config.repoName.trim()
-        val templateRepoInput = credentials.templateRepo.trim()
+        val templateSlug = resolveTemplateSlug(credentials.templateRepo)
+        val (templateOwner, templateRepoName) = splitTemplateSlug(templateSlug)
 
         if (githubToken.isBlank()) {
             throw GitHubApiException(BuildPhase.CREATING_REPO, "GitHub token is required.")
         }
-        if (githubOwner.isBlank()) {
-            throw GitHubApiException(BuildPhase.CREATING_REPO, "GitHub username is required.")
-        }
         if (newRepoName.isBlank()) {
             throw GitHubApiException(BuildPhase.CREATING_REPO, "Repository name is required.")
         }
-        if (templateRepoInput.isBlank()) {
-            throw GitHubApiException(BuildPhase.CREATING_REPO, "Template repo is required.")
-        }
 
-        // Stage 1: Generate Repository from Master Template
-        onPhaseUpdate(BuildPhase.CREATING_REPO, "Generating $githubOwner/$newRepoName")
+        // Stage 1: Auto-detect authenticated target user from token, then generate from master template
+        onPhaseUpdate(BuildPhase.CREATING_REPO, "Verifying GitHub account")
+        val authenticatedUserLogin = fetchAuthenticatedUserLogin(githubToken)
+        onUserResolved(authenticatedUserLogin)
+
+        onPhaseUpdate(BuildPhase.CREATING_REPO, "Generating $authenticatedUserLogin/$newRepoName")
         val repoHtmlUrl = generateRepositoryFromTemplate(
             githubToken = githubToken,
-            githubOwner = githubOwner,
-            templateRepo = templateRepoInput,
+            templateOwner = templateOwner,
+            templateRepoName = templateRepoName,
+            targetOwner = authenticatedUserLogin,
             newRepoName = newRepoName,
             isPrivateRepo = config.isPrivateRepo
         )
@@ -271,7 +296,7 @@ class GitHubEngine(
             onPhaseUpdate(BuildPhase.SETTING_SECRETS, "Encrypting signing secrets")
             injectReleaseSigningSecrets(
                 githubToken = githubToken,
-                githubOwner = githubOwner,
+                githubOwner = authenticatedUserLogin,
                 newRepoName = newRepoName,
                 credentials = credentials
             )
@@ -283,7 +308,7 @@ class GitHubEngine(
         onPhaseUpdate(BuildPhase.PUSHING_CODE, "Scanning template files")
         val commitSha = pushSingleTreeCommit(
             githubToken = githubToken,
-            githubOwner = githubOwner,
+            githubOwner = authenticatedUserLogin,
             newRepoName = newRepoName,
             config = config,
             onProgress = { detail -> onPhaseUpdate(BuildPhase.PUSHING_CODE, detail) }
@@ -291,11 +316,11 @@ class GitHubEngine(
 
         // Stage 4: Track Live Build & Download APK
         val actionsUrl = "$repoHtmlUrl/actions"
-        onCommitReady(repoHtmlUrl, actionsUrl, commitSha)
+        onCommitReady(authenticatedUserLogin, repoHtmlUrl, actionsUrl, commitSha)
         onPhaseUpdate(BuildPhase.COMPILING_APK, "Queued")
         val apkDownloadUrl = pollActionsAndResolveApk(
             githubToken = githubToken,
-            githubOwner = githubOwner,
+            githubOwner = authenticatedUserLogin,
             newRepoName = newRepoName,
             targetCommitSha = commitSha,
             actionsUrl = actionsUrl,
@@ -305,27 +330,31 @@ class GitHubEngine(
         )
 
         BuildOutcome(
+            owner = authenticatedUserLogin,
             repoHtmlUrl = repoHtmlUrl,
             actionsUrl = actionsUrl,
             apkDownloadUrl = apkDownloadUrl
         )
     }
 
-    private fun generateRepositoryFromTemplate(
+    internal fun generateRepositoryFromTemplate(
         githubToken: String,
-        githubOwner: String,
-        templateRepo: String,
+        templateOwner: String,
+        templateRepoName: String,
+        targetOwner: String,
         newRepoName: String,
         isPrivateRepo: Boolean
     ): String {
-        val templatePath = resolveTemplateSlug(githubOwner, templateRepo)
         val payload = JSONObject().apply {
-            put("owner", githubOwner)
+            put("owner", targetOwner)
             put("name", newRepoName)
             put("private", isPrivateRepo)
             put("include_all_branches", false)
         }
-        val request = authorizedRequest(githubToken, "$API_BASE/repos/$templatePath/generate")
+        val request = authorizedRequest(
+            githubToken,
+            "$API_BASE/repos/${encodePathSegment(templateOwner)}/${encodePathSegment(templateRepoName)}/generate"
+        )
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
 
@@ -337,7 +366,7 @@ class GitHubEngine(
                 } else {
                     ""
                 }
-                return htmlUrl.ifBlank { "https://github.com/$githubOwner/$newRepoName" }
+                return htmlUrl.ifBlank { "https://github.com/$targetOwner/$newRepoName" }
             }
             throw GitHubApiException(
                 stage = BuildPhase.CREATING_REPO,
@@ -1031,9 +1060,10 @@ class GitHubEngine(
             .replace("\n", "\\n")
             .replace("$", "\\$")
 
-    private fun resolveTemplateSlug(githubOwner: String, templateRepo: String): String {
-        val cleanTemplate = templateRepo.trim()
-        return if (cleanTemplate.contains("/")) cleanTemplate else "$githubOwner/$cleanTemplate"
+    private fun splitTemplateSlug(slug: String): Pair<String, String> {
+        val resolved = resolveTemplateSlug(slug)
+        val parts = resolved.split("/")
+        return parts[0] to parts[1]
     }
 
     private fun isEditableTemplateFile(path: String): Boolean {
@@ -1093,6 +1123,22 @@ class GitHubEngine(
             "app/src/main/java/{{PACKAGE_PATH}}/",
             "app/src/main/java/com/template/app/"
         )
+
+        fun resolveTemplateSlug(templateRepo: String): String {
+            val cleaned = templateRepo.trim()
+                .removePrefix("https://github.com/")
+                .removePrefix("http://github.com/")
+                .removePrefix("github.com/")
+                .trim('/')
+                .removeSuffix(".git")
+            if (cleaned.isBlank()) return GitHubCredentials.DEFAULT_TEMPLATE_REPO
+            val parts = cleaned.split('/').filter { it.isNotBlank() }
+            return when {
+                parts.size >= 2 -> "${parts[0]}/${parts[1]}"
+                parts.size == 1 -> "${GitHubCredentials.DEFAULT_TEMPLATE_OWNER}/${parts[0]}"
+                else -> GitHubCredentials.DEFAULT_TEMPLATE_REPO
+            }
+        }
 
         fun parseOwnerAndRepo(
             repoUrl: String,

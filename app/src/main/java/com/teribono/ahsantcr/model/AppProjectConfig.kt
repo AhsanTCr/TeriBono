@@ -205,7 +205,7 @@ enum class AppMode(
 
 data class GitHubCredentials(
     val token: String = "",
-    val username: String = DEFAULT_GITHUB_OWNER,
+    val username: String = "",
     val templateRepo: String = DEFAULT_TEMPLATE_REPO,
     val keystoreBase64: String = "",
     val storePassword: String = DEFAULT_STORE_PASSWORD,
@@ -213,14 +213,14 @@ data class GitHubCredentials(
     val keyAlias: String = DEFAULT_KEY_ALIAS
 ) {
     val hasRequiredFields: Boolean
-        get() = token.isNotBlank() && username.isNotBlank() && templateRepo.isNotBlank()
+        get() = token.isNotBlank() && templateRepo.isNotBlank()
 
     val hasReleaseSigning: Boolean
         get() = keystoreBase64.isNotBlank() && storePassword.isNotBlank()
 
     companion object {
-        const val DEFAULT_GITHUB_OWNER = "ahsantcr"
-        const val DEFAULT_TEMPLATE_REPO = "SupinoRatcher"
+        const val DEFAULT_TEMPLATE_OWNER = "ahsantcr"
+        const val DEFAULT_TEMPLATE_REPO = "ahsantcr/SupinoRatcher"
         const val DEFAULT_STORE_PASSWORD = "app123456"
         const val DEFAULT_KEY_ALIAS = "releasekey"
     }
@@ -422,7 +422,7 @@ enum class InfoTopic(val title: String, val message: String) {
     ),
     TEMPLATE_REPO(
         title = "Template Repo",
-        message = "Source GitHub template repository name (default: SupinoRatcher under your username, or enter owner/repo)."
+        message = "Public master template in owner/repo format (default: ahsantcr/SupinoRatcher). Your target GitHub username is auto-detected from your token."
     ),
     RELEASE_SIGNING(
         title = "Release Signing",

@@ -95,7 +95,7 @@ fun Step1GitHubScreen(
                 ForgeTextField(
                     value = credentials.username,
                     onValueChange = { value -> onCredentialsChange { it.copy(username = value) } },
-                    placeholder = "ahsantcr",
+                    placeholder = "Auto-detected on verify",
                     testTag = "github_username_input",
                     isMonospace = true
                 )

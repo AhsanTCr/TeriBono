@@ -31,14 +31,12 @@ class SecurePrefsRepository(context: Context) {
     }
 
     fun loadCredentials(): GitHubCredentials {
+        val rawTemplate = prefs.getString(KEY_TEMPLATE_REPO, GitHubCredentials.DEFAULT_TEMPLATE_REPO)
+            ?: GitHubCredentials.DEFAULT_TEMPLATE_REPO
         return GitHubCredentials(
             token = prefs.getString(KEY_TOKEN, "") ?: "",
-            username = prefs.getString(KEY_USERNAME, GitHubCredentials.DEFAULT_GITHUB_OWNER)
-                ?.ifBlank { GitHubCredentials.DEFAULT_GITHUB_OWNER }
-                ?: GitHubCredentials.DEFAULT_GITHUB_OWNER,
-            templateRepo = prefs.getString(KEY_TEMPLATE_REPO, GitHubCredentials.DEFAULT_TEMPLATE_REPO)
-                ?.ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
-                ?: GitHubCredentials.DEFAULT_TEMPLATE_REPO,
+            username = prefs.getString(KEY_USERNAME, "")?.trim() ?: "",
+            templateRepo = GitHubEngine.resolveTemplateSlug(rawTemplate),
             keystoreBase64 = prefs.getString(KEY_KEYSTORE_BASE64, "") ?: "",
             storePassword = prefs.getString(KEY_STORE_PASSWORD, GitHubCredentials.DEFAULT_STORE_PASSWORD)
                 ?.ifBlank { GitHubCredentials.DEFAULT_STORE_PASSWORD }
@@ -55,13 +53,10 @@ class SecurePrefsRepository(context: Context) {
     fun saveCredentials(credentials: GitHubCredentials) {
         prefs.edit()
             .putString(KEY_TOKEN, GitHubEngine.sanitizeToken(credentials.token))
-            .putString(
-                KEY_USERNAME,
-                credentials.username.trim().ifBlank { GitHubCredentials.DEFAULT_GITHUB_OWNER }
-            )
+            .putString(KEY_USERNAME, credentials.username.trim())
             .putString(
                 KEY_TEMPLATE_REPO,
-                credentials.templateRepo.trim().ifBlank { GitHubCredentials.DEFAULT_TEMPLATE_REPO }
+                GitHubEngine.resolveTemplateSlug(credentials.templateRepo)
             )
             .putString(KEY_KEYSTORE_BASE64, credentials.keystoreBase64.trim())
             .putString(KEY_STORE_PASSWORD, credentials.storePassword)
