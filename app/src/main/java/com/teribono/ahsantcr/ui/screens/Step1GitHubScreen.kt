@@ -91,7 +91,43 @@ fun Step1GitHubScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FieldLabelWithInfo(label = "Username")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Account",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (credentials.username.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SurfaceMintTint,
+                            border = BorderStroke(1.dp, ForgeEmerald.copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("connected_username_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = ForgeEmerald,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Connected as @${credentials.username}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
                 ForgeTextField(
                     value = credentials.username,
                     onValueChange = { value -> onCredentialsChange { it.copy(username = value) } },

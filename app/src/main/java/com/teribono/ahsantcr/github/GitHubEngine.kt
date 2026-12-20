@@ -1,6 +1,7 @@
 package com.teribono.ahsantcr.github
 
 import android.util.Base64
+import com.teribono.ahsantcr.data.StudioPayloadJson
 import com.teribono.ahsantcr.model.ActionsJobInfo
 import com.teribono.ahsantcr.model.ActionsJobStep
 import com.teribono.ahsantcr.model.AppProjectConfig
@@ -988,6 +989,22 @@ class GitHubEngine(
         val extraTab = config.customExtraTab.trim().ifBlank { "Explore" }
         val settingsTab = config.customSettingsTab.trim().ifBlank { "Settings" }
         val updateDialogTitle = config.updateDialogTitle.trim().ifBlank { "Update Available" }
+        val homeBlocksCsv = config.activeHomeBlocks.joinToString(",") { it.name }
+        val quickActionsJson = StudioPayloadJson.encodeQuickActions(config.quickActions)
+        val screensConfigJson = StudioPayloadJson.encodeScreens(config.customScreens)
+        val initialItemsJson = if (config.starterItems.isNotEmpty()) {
+            StudioPayloadJson.encodeUniversalItems(config.starterItems)
+        } else {
+            config.legacyInitialItemsJson.trim().ifBlank { "[]" }
+        }
+        val emptyStateTitle = config.emptyStateTitle.trim().ifBlank { "Nothing here yet" }
+        val emptyStateSubtitle = config.emptyStateSubtitle.trim().ifBlank { "Tap + to add your first item" }
+        val primaryActionText = config.primaryActionText.trim().ifBlank { "Explore" }
+        val orderTemplate = config.orderMessageTemplate.trim()
+            .ifBlank { "Hi, I want to order {{ITEM}} ({{PRICE}})." }
+        val ownerPin = config.ownerAdminPin.filter { it.isDigit() }.take(4).ifBlank { "1234" }
+        val appLockPin = config.appLockPin.filter { it.isDigit() }.take(4)
+        val modeExtrasJson = StudioPayloadJson.encodeModeExtras(config.mergedModeExtras())
 
         return source
             // 1-4: Core Identity
@@ -999,53 +1016,86 @@ class GitHubEngine(
             .replace("{{PRIMARY_COLOR_HEX}}", "0xFF$primaryHex")
             .replace("{{ACCENT_COLOR_HEX}}", "0xFF$accentHex")
             .replace("{{ICON_BG_HEX}}", "#$iconBgHex")
-            // 8-10: Skin, Header & Typography
+            // 8-16: Skin, Preset, Geometry & Typography
+            .replace("{{THEME_PRESET}}", config.themePreset.name)
             .replace("{{UI_SKIN}}", config.uiSkin.name)
             .replace("{{HEADER_STYLE}}", config.headerStyle.name)
             .replace("{{FONT_STYLE}}", config.fontStyle.name)
-            // 11-15: Brand Identity
+            .replace("{{LIST_LAYOUT_MODE}}", config.listLayoutMode.name)
+            .replace("{{BUTTON_STYLE}}", config.buttonStyle.name)
+            .replace("{{CARD_CORNER_DP}}", config.cardCornerDp.toString())
+            .replace("{{CARD_ELEVATION_DP}}", config.cardElevationDp.toString())
+            .replace("{{CONTENT_DENSITY}}", config.contentDensity.name)
+            // 17-21: Brand Identity
             .replace("{{BRAND_TAGLINE}}", lit(config.brandTagline.trim()))
             .replace("{{DEVELOPER_NAME}}", lit(config.developerName.trim()))
             .replace("{{CONTACT_EMAIL}}", lit(config.contactEmail.trim()))
             .replace("{{SOCIAL_URL}}", lit(config.socialUrl.trim()))
             .replace("{{PRIVACY_URL}}", lit(config.privacyUrl.trim()))
-            // 16-19: Navigation & Tab Labels
+            // 22-29: Navigation, Blocks & Custom Tabs
             .replace("{{NAV_STYLE}}", config.navigationStyle.name)
+            .replace("{{PAGE_TRANSITION}}", config.pageTransition.name)
             .replace("{{CUSTOM_HOME_TAB}}", lit(homeTab))
             .replace("{{CUSTOM_EXTRA_TAB}}", lit(extraTab))
             .replace("{{CUSTOM_SETTINGS_TAB}}", lit(settingsTab))
-            // 20-24: Mode & Data Sources
+            .replace("{{HOME_BLOCKS_ORDER}}", lit(homeBlocksCsv))
+            .replace("{{QUICK_ACTIONS_JSON}}", lit(quickActionsJson))
+            .replace("{{SCREENS_CONFIG_JSON}}", lit(screensConfigJson))
+            // 30-37: Widget Visibility Matrix
+            .replace("{{SHOW_HEADER_BANNER}}", config.showHeaderBanner.toString())
+            .replace("{{SHOW_CATEGORY_CHIPS}}", config.showCategoryChips.toString())
+            .replace("{{SHOW_SEARCH_BAR}}", config.showSearchBar.toString())
+            .replace("{{SHOW_ITEM_IMAGES}}", config.showItemImages.toString())
+            .replace("{{SHOW_SHARE_BUTTON}}", config.showShareButton.toString())
+            .replace("{{SHOW_COPY_BUTTON}}", config.showCopyButton.toString())
+            .replace("{{SHOW_FAVORITE_BUTTON}}", config.showFavoriteButton.toString())
+            .replace("{{SHOW_FAB_ADD_BUTTON}}", config.showFabAddButton.toString())
+            // 38-45: App Mode, Real Content & Empty States
             .replace("{{APP_MODE}}", config.appMode.name)
             .replace("{{APP_URL}}", lit(config.appUrl.trim()))
             .replace("{{APP_DATA_URL}}", lit(config.appDataUrl.trim()))
             .replace("{{WHATSAPP_NUMBER}}", lit(config.whatsappNumber.trim()))
-            .replace("{{INITIAL_ITEMS_JSON}}", lit(config.initialItemsJson.trim()))
-            // 25-28: Video Player Gestures & Playback
+            .replace("{{INITIAL_ITEMS_JSON}}", lit(initialItemsJson))
+            .replace("{{EMPTY_STATE_TITLE}}", lit(emptyStateTitle))
+            .replace("{{EMPTY_STATE_SUBTITLE}}", lit(emptyStateSubtitle))
+            .replace("{{PRIMARY_ACTION_TEXT}}", lit(primaryActionText))
+            // 46-51: Video Player Gestures & Playback
             .replace("{{BRIGHTNESS_GESTURE_SIDE}}", config.brightnessGestureSide.name)
             .replace("{{VOLUME_GESTURE_SIDE}}", config.volumeGestureSide.name)
             .replace("{{DOUBLE_TAP_SEEK_SEC}}", config.doubleTapSeekSec.toString())
             .replace("{{ENABLE_SPEED_CONTROL}}", config.enableSpeedControl.toString())
-            // 29-31: WebView Controls
+            .replace("{{AUTO_PLAY_NEXT}}", config.autoPlayNext.toString())
+            .replace("{{LOOP_PLAYBACK}}", config.loopPlayback.toString())
+            // 52-55: WebView Controls
             .replace("{{ENABLE_AD_BLOCKER}}", config.enableAdBlocker.toString())
             .replace("{{ENABLE_PULL_REFRESH}}", config.enablePullRefresh.toString())
             .replace("{{SHOW_WEB_CONTROLS}}", config.showWebControls.toString())
-            // 32-35: Layout & Content Controls
-            .replace("{{GRID_COLUMNS}}", config.gridColumns.toString())
-            .replace("{{CARD_CORNER_DP}}", config.cardCornerDp.toString())
-            .replace("{{SHOW_SEARCH_BAR}}", config.showSearchBar.toString())
-            .replace("{{ALLOW_USER_ADD_ITEMS}}", config.allowUserAddItems.toString())
-            // 36-38: Study & Currency
+            .replace("{{ENABLE_DESKTOP_MODE}}", config.enableDesktopMode.toString())
+            // 56-63: Study, Commerce & Lifestyle
             .replace("{{QUIZ_TIMER_SECONDS}}", config.quizTimerSeconds.toString())
+            .replace("{{SHUFFLE_QUESTIONS}}", config.shuffleQuestions.toString())
+            .replace("{{SHOW_EXPLANATION_AFTER_ANSWER}}", config.showExplanationAfterAnswer.toString())
             .replace("{{ENABLE_HAPTICS_SOUND}}", config.enableHapticsSound.toString())
             .replace("{{CURRENCY_SYMBOL}}", lit(config.currencySymbol.symbol))
-            // 39-44: System & Ecosystem Modules
+            .replace("{{ORDER_MESSAGE_TEMPLATE}}", lit(orderTemplate))
+            .replace("{{DEFAULT_TASBEEH_TARGET}}", config.defaultTasbeehTarget.toString())
+            .replace("{{DAILY_WATER_GOAL_ML}}", config.dailyWaterGoalMl.toString())
+            // 64: V5.0 Deep Extras JSON Map
+            .replace("{{MODE_EXTRAS_JSON}}", lit(modeExtrasJson))
+            // 65-74: Ecosystem, Security & Monetization
             .replace("{{ENABLE_ONBOARDING}}", config.enableOnboarding.toString())
             .replace("{{ENABLE_UPDATER}}", config.enableAutoUpdater.toString())
             .replace("{{FORCE_UPDATE}}", config.enableForceUpdate.toString())
             .replace("{{UPDATE_DIALOG_TITLE}}", lit(updateDialogTitle))
             .replace("{{ENABLE_OFFLINE_BANNER}}", config.enableOfflineBanner.toString())
+            .replace("{{APP_LOCK_PIN}}", lit(appLockPin))
+            .replace("{{OWNER_ADMIN_PIN}}", lit(ownerPin))
+            .replace("{{PROMO_BANNER_IMAGE}}", lit(config.promoBannerImage.trim()))
+            .replace("{{PROMO_BANNER_LINK}}", lit(config.promoBannerLink.trim()))
             .replace("{{REMOTE_CONFIG_URL}}", lit(config.remoteConfigUrl.trim()))
             // Legacy compatibility aliases
+            .replace("{{GRID_COLUMNS}}", config.gridColumns.toString())
+            .replace("{{ALLOW_USER_ADD_ITEMS}}", config.allowUserAddItems.toString())
             .replace("{{ENABLE_WEBVIEW}}", config.enableWebView.toString())
             .replace("{{REPO_NAME}}", config.repoName.trim())
             .replace("{{GITHUB_REPO}}", "$githubOwner/${config.repoName.trim()}")

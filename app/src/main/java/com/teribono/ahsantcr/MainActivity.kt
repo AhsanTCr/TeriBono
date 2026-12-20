@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,7 +21,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,12 +40,13 @@ import com.teribono.ahsantcr.model.WizardStep
 import com.teribono.ahsantcr.ui.components.InfoPopupDialog
 import com.teribono.ahsantcr.ui.components.ProjectHistorySheet
 import com.teribono.ahsantcr.ui.components.WizardStepBar
-import com.teribono.ahsantcr.ui.screens.BuildProgressScreen
 import com.teribono.ahsantcr.ui.screens.Step1GitHubScreen
 import com.teribono.ahsantcr.ui.screens.Step2IdentityScreen
-import com.teribono.ahsantcr.ui.screens.Step3ThemeStudioScreen
-import com.teribono.ahsantcr.ui.screens.Step4ModulesBuildScreen
+import com.teribono.ahsantcr.ui.screens.Step3StudioScreen
+import com.teribono.ahsantcr.ui.screens.Step4BuildScreen
+import com.teribono.ahsantcr.ui.theme.ForgeEmerald
 import com.teribono.ahsantcr.ui.theme.SurfaceIndigoTint
+import com.teribono.ahsantcr.ui.theme.SurfaceMintTint
 import com.teribono.ahsantcr.ui.theme.TeriBonoTheme
 import com.teribono.ahsantcr.updater.AutoUpdateDialog
 import com.teribono.ahsantcr.viewmodel.BuilderViewModel
@@ -77,6 +79,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
     val savedProjects by viewModel.savedProjects.collectAsStateWithLifecycle()
     val activeInfoContent by viewModel.activeInfoContent.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val latestUpdate by viewModel.latestUpdate.collectAsStateWithLifecycle()
 
     var showHistorySheet by remember { mutableStateOf(false) }
 
@@ -93,8 +96,10 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
             onCloneConfig = viewModel::cloneProject,
             onDeleteProject = viewModel::deleteProject,
             onDeleteGitHubRepo = viewModel::deleteSavedProjectRepo,
-            onExportJson = viewModel::exportHistoryJson,
-            onImportJson = viewModel::importHistoryJson,
+            onExportAllJson = viewModel::exportHistoryJson,
+            onExportActiveJson = viewModel::exportCurrentConfigJson,
+            onExportProjectJson = viewModel::exportSingleProjectJson,
+            onImportJson = { raw -> viewModel.importStudioOrHistoryJson(raw, loadSingleIntoStudio = true) },
             onResetDeleteState = viewModel::resetDeleteRepoState,
             onDismiss = {
                 viewModel.resetDeleteRepoState()
@@ -126,8 +131,8 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                 val canAdvance = when (currentStep) {
                     WizardStep.GITHUB_SETUP -> credentials.hasRequiredFields
                     WizardStep.IDENTITY -> config.isIdentityValid
-                    WizardStep.THEME_STUDIO -> true
-                    WizardStep.MODULES_BUILD -> credentials.hasRequiredFields && config.isIdentityValid
+                    WizardStep.STUDIO -> credentials.hasRequiredFields && config.isIdentityValid
+                    WizardStep.BUILD -> false
                 }
 
                 Surface(
@@ -154,6 +159,10 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                                     onClick = viewModel::previousStep,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
+                                        .then(
+                                            if (currentStep == WizardStep.BUILD) Modifier.fillMaxWidth()
+                                            else Modifier
+                                        )
                                         .heightIn(min = 50.dp)
                                         .testTag("wizard_back_button")
                                 ) {
@@ -163,38 +172,21 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.back))
+                                    Text(if (currentStep == WizardStep.BUILD) "Back to Studio" else stringResource(R.string.back))
                                 }
                             }
 
-                            Button(
-                                onClick = {
-                                    if (currentStep == WizardStep.MODULES_BUILD) {
-                                        viewModel.startBuild()
-                                    } else {
-                                        viewModel.nextStep()
-                                    }
-                                },
-                                enabled = canAdvance,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 50.dp)
-                                    .testTag(
-                                        if (currentStep == WizardStep.MODULES_BUILD) "build_apk_button"
-                                        else "wizard_next_button"
-                                    )
-                            ) {
-                                if (currentStep == WizardStep.MODULES_BUILD) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.RocketLaunch,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.build_apk))
-                                } else {
-                                    Text(stringResource(R.string.next))
+                            if (currentStep != WizardStep.BUILD) {
+                                Button(
+                                    onClick = { viewModel.nextStep() },
+                                    enabled = canAdvance,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 50.dp)
+                                        .testTag("wizard_next_button")
+                                ) {
+                                    Text(if (currentStep == WizardStep.STUDIO) "Review & Build" else stringResource(R.string.next))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
@@ -222,6 +214,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Clean Minimalist Off-White Top Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -254,8 +247,39 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        latestUpdate?.let { update ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = SurfaceMintTint,
+                                border = BorderStroke(1.dp, ForgeEmerald.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { viewModel.showUpdateDialog() }
+                                    .testTag("self_update_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SystemUpdate,
+                                        contentDescription = "Update available",
+                                        tint = ForgeEmerald,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "v${update.version}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ForgeEmerald
+                                    )
+                                }
+                            }
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = SurfaceIndigoTint
@@ -267,6 +291,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
+
                         IconButton(
                             onClick = {
                                 viewModel.resetDeleteRepoState()
@@ -284,20 +309,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                     }
                 }
 
-                if (isShowingBuildProgress) {
-                    BuildProgressScreen(
-                        state = buildProgress,
-                        jobLogState = jobLogState,
-                        deleteRepoState = deleteRepoState,
-                        onRetry = viewModel::startBuild,
-                        onLoadJobLog = viewModel::loadJobLog,
-                        onClearJobLog = viewModel::clearJobLog,
-                        onDeleteRepo = viewModel::deleteCurrentBuildRepo,
-                        onResetDeleteState = viewModel::resetDeleteRepoState,
-                        onBack = viewModel::closeBuildProgress,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
+                if (!(currentStep == WizardStep.BUILD && isShowingBuildProgress)) {
                     pendingBuild?.let { pending ->
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -315,7 +327,7 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Build active: ${pending.repoName}",
+                                    text = "Resume Active Build: ${pending.repoName}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)
@@ -347,52 +359,63 @@ fun TeriBonoApp(viewModel: BuilderViewModel = viewModel()) {
                             }
                         }
                     }
+                }
 
+                if (!isShowingBuildProgress) {
                     WizardStepBar(
                         currentStep = currentStep,
                         canAdvanceFromStep1 = credentials.hasRequiredFields,
                         onStepSelected = viewModel::goToStep
                     )
+                }
 
-                    AnimatedContent(
-                        targetState = currentStep,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        modifier = Modifier.weight(1f),
-                        label = "wizard_step_content"
-                    ) { step ->
-                        when (step) {
-                            WizardStep.GITHUB_SETUP -> Step1GitHubScreen(
-                                credentials = credentials,
-                                connectionState = connectionState,
-                                keystoreGenState = keystoreGenState,
-                                onCredentialsChange = viewModel::updateCredentials,
-                                onVerifyConnection = viewModel::verifyConnection,
-                                onGenerateKeystore = viewModel::generateKeystore,
-                                onInfoClick = viewModel::showInfo
-                            )
-                            WizardStep.IDENTITY -> Step2IdentityScreen(
-                                config = config,
-                                repoAvailabilityState = repoAvailabilityState,
-                                onConfigChange = viewModel::updateConfig,
-                                onAppNameChange = viewModel::updateAppName,
-                                onPackageNameChange = viewModel::updatePackageName,
-                                onRepoNameChange = viewModel::updateRepoName,
-                                onCheckRepoAvailability = viewModel::checkRepoAvailability,
-                                onInfoClick = viewModel::showInfo
-                            )
-                            WizardStep.THEME_STUDIO -> Step3ThemeStudioScreen(
-                                config = config,
-                                onConfigChange = viewModel::updateConfig,
-                                onIconMonogramChange = viewModel::updateIconMonogram,
-                                onInfoClick = viewModel::showInfo
-                            )
-                            WizardStep.MODULES_BUILD -> Step4ModulesBuildScreen(
-                                config = config,
-                                onConfigChange = viewModel::updateConfig,
-                                onInfoClick = viewModel::showInfo,
-                                onCustomInfoClick = viewModel::showCustomInfo
-                            )
-                        }
+                AnimatedContent(
+                    targetState = currentStep,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    modifier = Modifier.weight(1f),
+                    label = "wizard_step_content"
+                ) { step ->
+                    when (step) {
+                        WizardStep.GITHUB_SETUP -> Step1GitHubScreen(
+                            credentials = credentials,
+                            connectionState = connectionState,
+                            keystoreGenState = keystoreGenState,
+                            onCredentialsChange = viewModel::updateCredentials,
+                            onVerifyConnection = viewModel::verifyConnection,
+                            onGenerateKeystore = viewModel::generateKeystore,
+                            onInfoClick = viewModel::showInfo
+                        )
+                        WizardStep.IDENTITY -> Step2IdentityScreen(
+                            config = config,
+                            repoAvailabilityState = repoAvailabilityState,
+                            onConfigChange = viewModel::updateConfig,
+                            onAppNameChange = viewModel::updateAppName,
+                            onPackageNameChange = viewModel::updatePackageName,
+                            onRepoNameChange = viewModel::updateRepoName,
+                            onCheckRepoAvailability = viewModel::checkRepoAvailability,
+                            onInfoClick = viewModel::showInfo
+                        )
+                        WizardStep.STUDIO -> Step3StudioScreen(
+                            config = config,
+                            onConfigChange = viewModel::updateConfig,
+                            onIconMonogramChange = viewModel::updateIconMonogram,
+                            onInfoClick = viewModel::showInfo,
+                            onCustomInfoClick = viewModel::showCustomInfo
+                        )
+                        WizardStep.BUILD -> Step4BuildScreen(
+                            config = config,
+                            credentials = credentials,
+                            isShowingPipeline = isShowingBuildProgress,
+                            buildProgress = buildProgress,
+                            jobLogState = jobLogState,
+                            deleteRepoState = deleteRepoState,
+                            onStartBuild = viewModel::startBuild,
+                            onLoadJobLog = viewModel::loadJobLog,
+                            onClearJobLog = viewModel::clearJobLog,
+                            onDeleteRepo = viewModel::deleteCurrentBuildRepo,
+                            onResetDeleteState = viewModel::resetDeleteRepoState,
+                            onBackToSummary = viewModel::closeBuildProgress
+                        )
                     }
                 }
             }

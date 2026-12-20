@@ -12,6 +12,8 @@ import com.teribono.ahsantcr.model.FontStyle
 import com.teribono.ahsantcr.model.HeaderStyle
 import com.teribono.ahsantcr.model.IconSymbol
 import com.teribono.ahsantcr.model.IconType
+import com.teribono.ahsantcr.model.ModeExtraKeys
+import com.teribono.ahsantcr.model.ThemePreset
 import com.teribono.ahsantcr.model.UiSkin
 import com.teribono.ahsantcr.github.GitHubEngine
 import com.teribono.ahsantcr.utils.KeystoreGenerator
@@ -112,26 +114,79 @@ class ExampleRobolectricTest {
             contactEmail = "hi@studydeck.io",
             socialUrl = "https://studydeck.io",
             privacyUrl = "https://studydeck.io/privacy",
+            themePreset = ThemePreset.CYBER_NEON,
             uiSkin = UiSkin.BOLD_CONTRAST,
             headerStyle = HeaderStyle.CENTER_MINIMAL,
             fontStyle = FontStyle.TECH_MONO,
+            listLayoutMode = com.teribono.ahsantcr.model.ListLayoutMode.GRID_3,
+            buttonStyle = com.teribono.ahsantcr.model.ButtonStyle.PILL,
+            cardCornerDp = 24,
+            cardElevationDp = 6,
+            contentDensity = com.teribono.ahsantcr.model.ContentDensity.SPACIOUS,
             iconType = IconType.SYMBOL,
             iconSymbol = IconSymbol.FLAME,
+            navigationStyle = com.teribono.ahsantcr.model.NavigationStyle.FLOATING_PILL,
+            pageTransition = com.teribono.ahsantcr.model.PageTransition.SLIDE_HORIZONTAL,
             customHomeTab = "Decks",
             customExtraTab = "Stats",
             customSettingsTab = "Prefs",
+            homeBlocksOrder = listOf(
+                com.teribono.ahsantcr.model.HomeBlockType.SEARCH,
+                com.teribono.ahsantcr.model.HomeBlockType.BANNER,
+                com.teribono.ahsantcr.model.HomeBlockType.QUICK_ACTIONS,
+                com.teribono.ahsantcr.model.HomeBlockType.CATEGORIES,
+                com.teribono.ahsantcr.model.HomeBlockType.FEATURED_CAROUSEL,
+                com.teribono.ahsantcr.model.HomeBlockType.MAIN_CONTENT,
+                com.teribono.ahsantcr.model.HomeBlockType.PROMO_BANNER
+            ),
+            disabledHomeBlocks = setOf(com.teribono.ahsantcr.model.HomeBlockType.PROMO_BANNER),
+            quickActions = listOf(com.teribono.ahsantcr.model.QuickActionItem("Help", "mail", "mailto:hi@studydeck.io")),
+            customScreens = listOf(
+                com.teribono.ahsantcr.model.ScreenTabConfig("Decks", "star", AppMode.QUIZ, "", "")
+            ),
+            showCategoryChips = false,
+            showCopyButton = false,
             appMode = AppMode.QUIZ,
+            starterItems = listOf(
+                com.teribono.ahsantcr.model.UniversalItemConfig(
+                    id = "q1",
+                    title = "2 + 2?",
+                    category = "Math",
+                    options = listOf("3", "4", "5"),
+                    correctIndex = 1,
+                    explanation = "Basic addition"
+                )
+            ),
             quizTimerSeconds = 15,
+            shuffleQuestions = false,
+            showExplanationAfterAnswer = true,
             enableHapticsSound = false,
             currencySymbol = CurrencySymbol.SAR,
-            cardCornerDp = 24,
-            gridColumns = 3,
+            defaultTasbeehTarget = 1000,
+            dailyWaterGoalMl = 3000,
+            modeExtras = ModeExtraKeys.defaultExtras(ThemePreset.CYBER_NEON) + mapOf(
+                ModeExtraKeys.APP_LANGUAGE to "UR",
+                ModeExtraKeys.FREE_DELIVERY_THRESHOLD to "2000",
+                ModeExtraKeys.POLL_QUESTION to "Best deck?"
+            ),
             enableOnboarding = false,
+            appLockPin = "2468",
+            ownerAdminPin = "9999",
+            promoBannerImage = "https://studydeck.io/ad.png",
+            promoBannerLink = "https://studydeck.io/pro",
             remoteConfigUrl = "https://studydeck.io/notice.json"
         )
 
-        val restored = AppProjectConfigJson.fromJson(AppProjectConfigJson.toJson(original))
+        val singleJson = AppProjectConfigJson.toJson(original)
+        val restored = AppProjectConfigJson.fromJson(singleJson)
         assertEquals(original, restored)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val historyRepo = com.teribono.ahsantcr.data.ProjectHistoryRepository(context)
+        val imported = historyRepo.importJson(singleJson.toString(2))
+        assertTrue(imported.isSuccess)
+        assertEquals(1, imported.getOrThrow())
+        assertEquals(1000, historyRepo.loadProjects().first().config.defaultTasbeehTarget)
 
         val legacy = JSONObject().apply {
             put("appName", "LegacyWeb")

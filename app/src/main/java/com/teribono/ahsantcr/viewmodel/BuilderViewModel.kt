@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.teribono.ahsantcr.data.ActiveBuildRepository
+import com.teribono.ahsantcr.data.AppProjectConfigJson
 import com.teribono.ahsantcr.data.ProjectHistoryRepository
 import com.teribono.ahsantcr.data.SecurePrefsRepository
 import com.teribono.ahsantcr.github.GitHubApiException
@@ -88,18 +89,27 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
     private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
     val availableUpdate: StateFlow<UpdateInfo?> = _availableUpdate.asStateFlow()
 
+    private val _latestUpdate = MutableStateFlow<UpdateInfo?>(null)
+    val latestUpdate: StateFlow<UpdateInfo?> = _latestUpdate.asStateFlow()
+
     private var packageManuallyEdited = _config.value.appName != "PulseNotes"
     private var repoManuallyEdited = _config.value.repoName != "pulsenotes-android"
     private var monogramManuallyEdited = _config.value.iconMonogram != "PN"
 
     init {
         viewModelScope.launch {
-            _availableUpdate.value = SelfUpdateChecker.checkForUpdate()
+            val found = SelfUpdateChecker.checkForUpdate()
+            _latestUpdate.value = found
+            _availableUpdate.value = found
         }
     }
 
     fun dismissUpdateDialog() {
         _availableUpdate.value = null
+    }
+
+    fun showUpdateDialog() {
+        _availableUpdate.value = _latestUpdate.value
     }
 
     fun showInfo(topic: InfoTopic) {
@@ -263,18 +273,34 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
         _jobLogState.value = JobLogState.Idle
     }
 
+    fun resetBuildToSummary() {
+        _isShowingBuildProgress.value = false
+        _buildProgress.value = BuildProgressState()
+        _deleteRepoState.value = DeleteRepoState.Idle
+        _jobLogState.value = JobLogState.Idle
+    }
+
     fun cloneProject(record: SavedProjectRecord) {
+        loadConfigIntoStudio(record.config, targetStep = WizardStep.STUDIO)
+    }
+
+    fun loadConfigIntoStudio(config: AppProjectConfig, targetStep: WizardStep = WizardStep.STUDIO) {
         packageManuallyEdited = true
         repoManuallyEdited = true
         monogramManuallyEdited = true
         _repoAvailabilityState.value = RepoAvailabilityState.Idle
-        _config.value = record.config
-        prefsRepository.saveDraftConfig(record.config)
+        _config.value = config
+        prefsRepository.saveDraftConfig(config)
         _isShowingBuildProgress.value = false
-        _currentStep.value = WizardStep.IDENTITY
+        _currentStep.value = targetStep
     }
 
     fun exportHistoryJson(): String = historyRepository.exportAllJson()
+
+    fun exportCurrentConfigJson(): String = AppProjectConfigJson.toJson(_config.value).toString(2)
+
+    fun exportSingleProjectJson(record: SavedProjectRecord): String =
+        AppProjectConfigJson.toJson(record.config).toString(2)
 
     fun importHistoryJson(raw: String): Result<Int> {
         val result = historyRepository.importJson(raw)
@@ -282,6 +308,33 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
             _savedProjects.value = historyRepository.loadProjects()
         }
         return result
+    }
+
+    /**
+     * Bidirectional Owner Live Studio Sync:
+     * - If user pastes a single JSON object `{...}` (from built app's Owner Studio or TeriBono single export),
+     *   loads it directly into active Studio config (and optionally saves to history).
+     * - If user pastes a JSON array `[...]`, imports all entries into Saved Projects History.
+     */
+    fun importStudioOrHistoryJson(raw: String, loadSingleIntoStudio: Boolean = true): Result<String> = runCatching {
+        val trimmed = raw.trim()
+        require(trimmed.isNotEmpty()) { "Paste config JSON first." }
+        if (trimmed.startsWith("{")) {
+            val obj = org.json.JSONObject(trimmed)
+            val parsed = AppProjectConfigJson.fromJson(obj)
+            require(parsed.appName.isNotBlank()) { "Missing appName in JSON." }
+            if (loadSingleIntoStudio) {
+                loadConfigIntoStudio(parsed, targetStep = WizardStep.STUDIO)
+            }
+            historyRepository.importJson("[$trimmed]").onSuccess {
+                _savedProjects.value = historyRepository.loadProjects()
+            }
+            "Loaded '${parsed.appName}' into Studio"
+        } else {
+            val count = historyRepository.importJson(trimmed).getOrThrow()
+            _savedProjects.value = historyRepository.loadProjects()
+            "Imported $count project(s) into History"
+        }
     }
 
     fun deleteProject(id: String) {
@@ -325,6 +378,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
         _deleteRepoState.value = DeleteRepoState.Idle
         _jobLogState.value = JobLogState.Idle
+        _currentStep.value = WizardStep.BUILD
         _isShowingBuildProgress.value = true
         _buildProgress.value = BuildProgressState(
             isBuilding = true,
@@ -481,6 +535,7 @@ class BuilderViewModel(application: Application) : AndroidViewModel(application)
 
         _deleteRepoState.value = DeleteRepoState.Idle
         _jobLogState.value = JobLogState.Idle
+        _currentStep.value = WizardStep.BUILD
         _isShowingBuildProgress.value = true
         _buildProgress.value = BuildProgressState(
             isBuilding = true,

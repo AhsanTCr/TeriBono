@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,12 +36,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.teribono.ahsantcr.model.DeleteRepoState
+import com.teribono.ahsantcr.model.IconType
 import com.teribono.ahsantcr.model.SavedProjectRecord
+import com.teribono.ahsantcr.ui.screens.parseHexColor
+import com.teribono.ahsantcr.ui.screens.toImageVector
 import com.teribono.ahsantcr.ui.theme.ForgeEmerald
 import com.teribono.ahsantcr.ui.theme.JetBrainsMonoFamily
+import com.teribono.ahsantcr.ui.theme.SurfaceIndigoTint
 import com.teribono.ahsantcr.ui.theme.SurfaceMintTint
 import com.teribono.ahsantcr.ui.theme.SurfaceRoseTint
 import com.teribono.ahsantcr.ui.theme.SurfaceSoftTint
@@ -52,8 +60,10 @@ fun ProjectHistorySheet(
     onCloneConfig: (SavedProjectRecord) -> Unit,
     onDeleteProject: (String) -> Unit,
     onDeleteGitHubRepo: (SavedProjectRecord) -> Unit,
-    onExportJson: () -> String,
-    onImportJson: (String) -> Result<Int>,
+    onExportAllJson: () -> String,
+    onExportActiveJson: () -> String,
+    onExportProjectJson: (SavedProjectRecord) -> String,
+    onImportJson: (String) -> Result<String>,
     onResetDeleteState: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -63,6 +73,12 @@ fun ProjectHistorySheet(
     var importText by remember { mutableStateOf("") }
     var backupMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    fun copyToClipboard(label: String, payload: String, notice: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, payload))
+        backupMessage = true to notice
+    }
+
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
@@ -70,32 +86,45 @@ fun ProjectHistorySheet(
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
-                    text = "Import Configs",
+                    text = "Import JSON Config",
                     style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
-                OutlinedTextField(
-                    value = importText,
-                    onValueChange = { importText = it },
-                    placeholder = { Text("Paste exported JSON...") },
-                    minLines = 4,
-                    maxLines = 8,
-                    shape = RoundedCornerShape(14.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("import_config_json_input")
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste JSON from a built app's Owner Live Studio to load it straight into TeriBono Studio, or paste a History array.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        placeholder = { Text("Paste Owner Studio or History JSON...") },
+                        minLines = 5,
+                        maxLines = 9,
+                        shape = RoundedCornerShape(14.dp),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("import_config_json_input")
+                    )
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val result = onImportJson(importText)
-                        result.onSuccess { count ->
-                            backupMessage = true to "Imported $count config(s)"
+                        val trimmed = importText.trim()
+                        val isSingle = trimmed.startsWith("{")
+                        val result = onImportJson(trimmed)
+                        result.onSuccess { message ->
                             importText = ""
                             showImportDialog = false
+                            if (isSingle) {
+                                onDismiss()
+                            } else {
+                                backupMessage = true to message
+                            }
                         }.onFailure { err ->
                             backupMessage = false to (err.message ?: "Invalid JSON")
                             showImportDialog = false
@@ -236,12 +265,14 @@ fun ProjectHistorySheet(
                     }
                     IconButton(
                         onClick = {
-                            val json = onExportJson()
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("TeriBono Configs", json))
-                            backupMessage = true to "Exported ${projects.size} config(s) to clipboard"
+                            val json = if (projects.isNotEmpty()) onExportAllJson() else onExportActiveJson()
+                            val note = if (projects.isNotEmpty()) {
+                                "Exported ${projects.size} config(s) to clipboard"
+                            } else {
+                                "Exported active Studio JSON to clipboard"
+                            }
+                            copyToClipboard("TeriBono Configs", json, note)
                         },
-                        enabled = projects.isNotEmpty(),
                         modifier = Modifier.testTag("export_history_button")
                     ) {
                         Icon(
@@ -250,6 +281,51 @@ fun ProjectHistorySheet(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+                }
+            }
+
+            // Bidirectional Owner Studio Quick Sync Strip
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceIndigoTint,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Owner Studio Sync",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            copyToClipboard(
+                                "Owner Studio Config",
+                                onExportActiveJson(),
+                                "Copied active Studio JSON"
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("export_active_studio_json_button")
+                    ) {
+                        Text("Export Current")
+                    }
+                    TextButton(
+                        onClick = { showImportDialog = true },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("import_owner_studio_json_button")
+                    ) {
+                        Text("Import JSON")
                     }
                 }
             }
@@ -310,7 +386,7 @@ fun ProjectHistorySheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 36.dp),
+                            .padding(vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -350,6 +426,13 @@ fun ProjectHistorySheet(
                             onCloneConfig = {
                                 onCloneConfig(project)
                                 onDismiss()
+                            },
+                            onExportJson = {
+                                copyToClipboard(
+                                    project.appName,
+                                    onExportProjectJson(project),
+                                    "Copied ${project.appName} JSON"
+                                )
                             },
                             onDelete = {
                                 onResetDeleteState()
@@ -493,9 +576,12 @@ private fun SavedProjectCard(
     project: SavedProjectRecord,
     onOpenReleases: () -> Unit,
     onCloneConfig: () -> Unit,
+    onExportJson: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dotColor = parseProjectColor(project.primaryColorHex)
+    val cfg = project.config
+    val iconBg = parseHexColor(cfg.iconBgColorHex, Color(0xFFEEF2FF))
+    val iconFg = parseHexColor(cfg.iconForegroundHex, parseHexColor(cfg.primaryColorHex, Color(0xFF4F46E5)))
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -505,82 +591,138 @@ private fun SavedProjectCard(
             .fillMaxWidth()
             .testTag("history_card_${project.newRepoName}")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = project.appName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${project.packageName} • ${project.config.appMode.label}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // Custom App Launcher Icon Badge
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(iconBg)
+                        .border(1.dp, iconFg.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (cfg.iconType == IconType.MONOGRAM) {
+                        Text(
+                            text = cfg.iconMonogram.ifBlank { "AP" }.take(2),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = iconFg
+                        )
+                    } else {
+                        Icon(
+                            imageVector = cfg.iconSymbol.toImageVector(),
+                            contentDescription = cfg.appName,
+                            tint = iconFg,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = project.appName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = SurfaceIndigoTint
+                        ) {
+                            Text(
+                                text = cfg.appMode.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = project.packageName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("history_delete_${project.newRepoName}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Delete",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
 
-            IconButton(
-                onClick = onOpenReleases,
-                modifier = Modifier.testTag("history_open_${project.newRepoName}")
+            // 3 Core Actions: Clone Config, Open Releases, Export JSON
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.OpenInNew,
-                    contentDescription = "Open Releases",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onCloneConfig,
-                modifier = Modifier.testTag("history_clone_${project.newRepoName}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = "Clone Config",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.testTag("history_delete_${project.newRepoName}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(19.dp)
-                )
+                FilledTonalButton(
+                    onClick = onCloneConfig,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("history_clone_${project.newRepoName}")
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Clone Config", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenReleases,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("history_open_${project.newRepoName}")
+                ) {
+                    Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Releases", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onExportJson,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("history_export_${project.newRepoName}")
+                ) {
+                    Icon(Icons.Outlined.Share, "Export JSON", modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("JSON", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
         }
     }
-}
-
-private fun parseProjectColor(hex: String): Color {
-    val cleaned = hex.trim().uppercase().removePrefix("#").removePrefix("0XFF")
-    if (!cleaned.matches(Regex("^[0-9A-F]{6}$"))) return Color(0xFF4F46E5)
-    return runCatching { Color(android.graphics.Color.parseColor("#$cleaned")) }
-        .getOrDefault(Color(0xFF4F46E5))
 }
